@@ -4,6 +4,17 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/).
 
+## [0.3.1.1] - 2026-12-11
+
+### Fixed
+
+- **Group 保活工作区标签冷启动恢复失败（#98）** —— 隔离设为「折叠 · 省内存」或「折叠 · 保状态」时，重启浏览器后如果有标签没被 Chromium 原生恢复、需要 Octane 补建，补建会因位置参数被 Chromium 拒绝而失败：Home 提示恢复失败，点「重试」也补不齐。现在按目标窗口的实际标签数补建，冷启动恢复和手动重试都能补齐缺失的标签；已被 Chromium 恢复的标签照常复用，不会重复创建。
+
+### Internal
+
+- **发版自动化（#101）** —— 推送 `v*` tag 后由 CI（`.github/workflows/release.yml`）打包 chrome MV3 zip 并创建 GitHub Release，Release 说明由 `scripts/release-notes.mjs` 从 CHANGELOG 生成；`scripts/build-extension.mjs` 新增 `--zip`。新增 `octane-versioning`（版本号规则）、`octane-release-prep`（发版准备）、`octane-tag`（打 tag 前置检查）三个 skill。
+- **UI 设计 skill 替换（#100）** —— 移除 `ui-ux-pro-max`、`taste-skill`，改用 Impeccable 4.9.1，同步更新 AGENTS.md / CLAUDE.md 中的使用指引。
+
 ## [0.3.1.0] - 2026-09-22
 
 ### Added

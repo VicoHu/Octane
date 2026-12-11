@@ -15,6 +15,8 @@ description: Use when publishing a new Octane browser-extension version to GitHu
 
 Release notes 采用**模板化结构**（非原样粘贴 CHANGELOG），见下方「Release Notes 生成」。
 
+> **默认由 CI 完成**：推送 `v*` tag 后 `.github/workflows/release.yml` 自动构建并创建 Release，notes 由 `scripts/release-notes.mjs` 生成（模板固定支架 + CHANGELOG 原文，无 AI 提炼）。本 skill 仅用于：① CI 失败时手动补发；② 需要润色 notes 时，按步骤 3–4 重组后执行 `gh release edit "v$VERSION" --notes-file <file>` 覆盖——Release 已存在，不要再 `gh release create`。
+
 核心坑：WXT 的 zip 产物在 **`.output/`**，不是 `dist/`。`dist/*.zip` 永远匹配为空。
 
 ## Prerequisites（执行前先校验）

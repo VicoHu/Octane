@@ -1,0 +1,52 @@
+# 推送 v* tag → 构建 chrome MV3 扩展包并创建 GitHub Release（产物与 octane-release skill 一致）。
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0 # 需要历史 tag 计算上一版本（compare 链接）
+
+      # 安装 pnpm（版本取自 packageManager）+ Node，并执行 pnpm install --frozen-lockfile。
+      # 含写权限 token 的发版流程不启用依赖缓存（防缓存投毒）。
+      - uses: pnpm/setup@v3
+        with:
+          runtime: node@24
+          require-lockfile: true
+
+      - name: 校验 tag 与 package.json 版本一致
+        run: |
+          VERSION=$(node -p "require('./package.json').version")
+          if [ "$GITHUB_REF_NAME" != "v$VERSION" ]; then
+            echo "::error::tag $GITHUB_REF_NAME 与 package.json 版本 v$VERSION 不一致"
+            exit 1
+          fi
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+
+      - name: 构建并打包 chrome 扩展
+        run: |
+          node scripts/build-extension.mjs --zip
+          test -s ".output/octane-$VERSION-chrome.zip"
+
+      - name: 生成 Release notes
+        run: |
+          PREV_TAG=$(git describe --tags --abbrev=0 "$GITHUB_REF_NAME^")
+          node scripts/release-notes.mjs "$VERSION" "$PREV_TAG" "$GITHUB_REPOSITORY" > "$RUNNER_TEMP/notes.md"
+
+      - name: 创建 Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" ".output/octane-$VERSION-chrome.zip" \
+            --title "$GITHUB_REF_NAME" \
+            --notes-file "$RUNNER_TEMP/notes.md" \
+            --verify-tag
