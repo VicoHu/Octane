@@ -81,16 +81,14 @@ export function AppRail({ activePage, onNavigate, onWorkspaceSelect }: AppRailPr
           >
             <CheckSquare />
           </PrimaryNavigationButton>
-          <Button variant="ghost" size="icon" className="app-rail-button" aria-label="搜索" disabled>
+          <ComingSoonButton label="搜索">
             <Search />
-          </Button>
-          <Button variant="ghost" size="icon" className="app-rail-button" aria-label="打开标签页" disabled>
+          </ComingSoonButton>
+          <ComingSoonButton label="打开标签页">
             <ExternalLink />
-          </Button>
+          </ComingSoonButton>
         </div>
       </TooltipProvider>
-      <div className="app-rail-spacer" />
-      <div className="app-rail-avatar" aria-hidden="true" />
     </aside>
   );
 }
@@ -123,6 +121,21 @@ function PrimaryNavigationButton({
         {children}
       </TooltipTrigger>
       <TooltipContent side="right" role="tooltip">{label}</TooltipContent>
+    </Tooltip>
+  );
+}
+
+/** 尚未开放的导航入口：禁用按钮不响应悬停，由外层 span 触发 Tooltip。 */
+function ComingSoonButton({ label, children }: { label: string; children: ReactNode }) {
+  const hint = `${label}（即将推出）`;
+  return (
+    <Tooltip>
+      <TooltipTrigger render={<span className="inline-flex" />}>
+        <Button variant="ghost" size="icon" className="app-rail-button" aria-label={hint} disabled>
+          {children}
+        </Button>
+      </TooltipTrigger>
+      <TooltipContent side="right" role="tooltip">{hint}</TooltipContent>
     </Tooltip>
   );
 }

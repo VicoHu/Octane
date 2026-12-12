@@ -160,7 +160,7 @@ const TabCard: React.FC<TabCardProps> = ({ tab, saved, canSave, onTabClick, onSa
               <Button
                 variant="ghost"
                 disabled={saveDisabled}
-                className={cn(styles.saveBtn, 'text-base')}
+                className={styles.saveBtn}
                 onClick={onSave}
               />
             }
@@ -176,7 +176,7 @@ const TabCard: React.FC<TabCardProps> = ({ tab, saved, canSave, onTabClick, onSa
               <Button
                 variant="ghost"
                 disabled={pinDisabled}
-                className={cn(styles.saveBtn, 'text-base')}
+                className={styles.saveBtn}
                 onClick={onPin}
                 aria-label={pinHint}
               />
