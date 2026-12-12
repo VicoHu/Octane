@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0
 
 ## [Unreleased] - 待确定
 
+### Fixed
+
+- **修改主密码后云同步配置丢失（#105）** —— 修改主密码后，已保存的坚果云 / S3 配置会因无法解密而显示为空，上传和恢复也会失败。现在修改主密码时云配置会一并换用新密码加密，无需重新填写；恢复来自不同主密码的备份后，旧配置确实无法解密，云同步页会明确提示重新填写并保存，不再静默显示空表单。
+
 ### Internal
 
 - **Agent 入口统一为 AGENTS.md（#103）** —— `CLAUDE.md` 改为指向 `AGENTS.md` 的软链接，项目规则只维护一份；新增「CHANGELOG 规范」：每个需求完成后把条目写入 `[Unreleased] - 待确定` 段，版本号由 `octane-release-prep` 发版时填写。

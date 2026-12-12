@@ -1,5 +1,6 @@
-import { encrypt, decrypt } from '@/services/CryptoService';
-import { getCloudProvider } from '@/services/cloud/providers';
+import { encrypt, decrypt, encryptWithKey, decryptWithKey } from '@/services/CryptoService';
+import { cloudProviders, getCloudProvider } from '@/services/cloud/providers';
+import { StaleCloudConfigError } from '@/services/cloud/types';
 import type { BackupVersion, CloudStorageConfig, ProviderId } from '@/services/cloud/types';
 import { MAX_SNAPSHOTS_PER_DEVICE, MAX_SNAPSHOTS_GLOBAL } from '@/services/cloud/constants';
 
@@ -67,12 +68,40 @@ export async function saveCloudConfig(id: ProviderId, config: CloudStorageConfig
   await chromeStorageLocal().set({ [CREDS_KEY(id)]: stored });
 }
 
-/** 读取云配置：要求已解锁；未配置返回 null。 */
+/** 读取云配置：要求已解锁；未配置返回 null；主密码已变更而解不开时抛 StaleCloudConfigError。 */
 export async function getCloudConfig(id: ProviderId): Promise<CloudStorageConfig | null> {
   const result = await chromeStorageLocal().get(CREDS_KEY(id));
   const raw = result[CREDS_KEY(id)] as StoredCreds | undefined;
   if (!raw) return null;
-  return JSON.parse(await decrypt(raw.encryptedData, raw.iv)) as CloudStorageConfig;
+  let plaintext: string;
+  try {
+    plaintext = await decrypt(raw.encryptedData, raw.iv);
+  } catch (e) {
+    // OperationError = AES-GCM 解密失败，即密文由另一主密码加密；未解锁等其他错误原样抛出
+    if ((e as Error).name === 'OperationError') throw new StaleCloudConfigError();
+    throw e;
+  }
+  return JSON.parse(plaintext) as CloudStorageConfig;
+}
+
+/**
+ * 修改主密码时，把已保存的各 provider 云配置换用新密钥加密（由 changePassword 的重加密回调调用）。
+ * 绝不抛错：此时加密笔记已换新密钥而 meta 未写，中断改密会让笔记永久无法解密；
+ * 云配置丢了可重新填写，故单个失败（如早已解不开）只跳过。
+ */
+export async function reencryptCloudConfigs(oldKey: CryptoKey, newKey: CryptoKey): Promise<void> {
+  for (const id of Object.keys(cloudProviders) as ProviderId[]) {
+    try {
+      const result = await chromeStorageLocal().get(CREDS_KEY(id));
+      const raw = result[CREDS_KEY(id)] as StoredCreds | undefined;
+      if (!raw) continue;
+      const plaintext = await decryptWithKey(oldKey, raw.encryptedData, raw.iv);
+      const { encryptedData, iv } = await encryptWithKey(newKey, plaintext);
+      await chromeStorageLocal().set({ [CREDS_KEY(id)]: { ...raw, encryptedData, iv } });
+    } catch (e) {
+      console.warn('[octane] 云配置重新加密失败，已跳过', id, e);
+    }
+  }
 }
 
 /** 清除指定 provider 的云配置（安全卫生）。 */

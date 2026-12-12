@@ -15,6 +15,7 @@ import {
   deleteBackup,
   computeRetention,
 } from '@/services/CloudStorageService';
+import { StaleCloudConfigError } from '@/services/cloud/types';
 import type { BackupVersion } from '@/services/cloud/types';
 
 // 编排测试用：mock provider 注册表（避免引入真实 SDK）。
@@ -112,7 +113,19 @@ describe('CloudStorageService 凭证层', () => {
     await setupTestKey('main-password-1234');
     await saveCloudConfig('s3', cfg);
     setTestKey(null); // 模拟锁定
-    await expect(getCloudConfig('s3')).rejects.toThrow();
+    await expect(getCloudConfig('s3')).rejects.toThrow('请先解锁');
+  });
+
+  it('主密码已变更（当前密钥解不开）→ 抛 StaleCloudConfigError，且保留已存密文', async () => {
+    await setupTestKey('main-password-1234');
+    await saveCloudConfig('s3', cfg);
+    const stored = localStore['octane.cloudCreds.s3'];
+    await setupTestKey('another-password-5678');
+
+    await expect(getCloudConfig('s3')).rejects.toBeInstanceOf(StaleCloudConfigError);
+    // 上传 / 恢复等操作透传同一可读原因，而非底层解密报错
+    await expect(uploadBackup('s3', new Blob(['x']))).rejects.toThrow('主密码已变更，请重新填写并保存云配置');
+    expect(localStore['octane.cloudCreds.s3']).toEqual(stored);
   });
 
   it('clearCloudConfig 移除凭证', async () => {
