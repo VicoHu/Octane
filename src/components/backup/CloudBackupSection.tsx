@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { TriangleAlert } from "lucide-react";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -15,6 +16,7 @@ import { cloudProviders, getCloudProvider } from "@/services/cloud/providers";
 import { getCloudConfig, getLastBackupAt } from "@/services/CloudStorageService";
 import type { ValidatedBackup } from "@/services/BackupService";
 import { S3_PRESETS, WEBDAV_PRESETS } from "@/services/cloud/presets";
+import { StaleCloudConfigError } from "@/services/cloud/types";
 import type {
   BackupVersion,
   CloudStorageConfig,
@@ -52,6 +54,8 @@ export function CloudBackupSection() {
   const [tab, setTab] = useState<ProviderId>(TABS[0] ?? "s3");
   // 表单按 provider 分组，切换 Tab 不丢失输入
   const [forms, setForms] = useState<Partial<Record<ProviderId, Record<string, string>>>>({});
+  // 当前 tab 已存的云配置因主密码变更而解不开，需用户重新填写
+  const [configStale, setConfigStale] = useState(false);
   const [lastBackup, setLastBackup] = useState<number | null>(null);
   const [busy, setBusy] = useState(false);
   const [restoreData, setRestoreData] = useState<ValidatedBackup | null>(null);
@@ -75,7 +79,9 @@ export function CloudBackupSection() {
     let cancelled = false;
     getCloudConfig(tab)
       .then((cfg) => {
-        if (cancelled || !cfg) return;
+        if (cancelled) return;
+        setConfigStale(false);
+        if (!cfg) return;
         setForms((prev) => {
           if (prev[tab] && Object.keys(prev[tab] as Record<string, string>).length > 0) return prev;
           const loaded: Record<string, string> = {};
@@ -86,8 +92,9 @@ export function CloudBackupSection() {
           return { ...prev, [tab]: loaded };
         });
       })
-      .catch(() => {
-        /* 未配置或解锁前——忽略 */
+      .catch((e) => {
+        // 仅主密码变更需要提示；未配置或解锁前——忽略
+        if (!cancelled) setConfigStale(e instanceof StaleCloudConfigError);
       });
     return () => {
       cancelled = true;
@@ -135,6 +142,7 @@ export function CloudBackupSection() {
       const values: Record<string, string> = {};
       for (const f of provider.configFields) values[f.name] = fieldVal(f.name);
       await useBackup.getState().saveCloudConfig(tab, values as unknown as CloudStorageConfig);
+      setConfigStale(false);
       Toast.success("配置已保存");
     } catch (e) {
       Toast.error((e as Error).message || "保存失败：请先设置/解锁主密码");
@@ -147,6 +155,7 @@ export function CloudBackupSection() {
     setBusy(true);
     try {
       await useBackup.getState().clearCloudConfig(tab);
+      setConfigStale(false);
       Toast.success("已清除云配置");
     } catch {
       Toast.error("清除失败");
@@ -262,6 +271,13 @@ export function CloudBackupSection() {
           ))}
         </TabsList>
       </Tabs>
+
+      {unlocked && configStale && (
+        <Alert>
+          <TriangleAlert />
+          <AlertDescription>主密码已变更，已保存的云配置无法解密，请重新填写并保存。</AlertDescription>
+        </Alert>
+      )}
 
       <div className={styles.fieldGroup}>
         {provider.configFields.map((f) => (

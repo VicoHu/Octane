@@ -68,6 +68,17 @@ export class EmptyBackupListError extends Error {
 }
 
 /**
+ * 已保存的云配置无法用当前主密码解密（恢复了不同主密码的备份，或重设过主密码）时抛出。
+ * UI 用 instanceof 区分「需重新填写」与「未配置 / 未解锁」，不靠字符串匹配。
+ */
+export class StaleCloudConfigError extends Error {
+  constructor() {
+    super('主密码已变更，请重新填写并保存云配置');
+    this.name = 'StaleCloudConfigError';
+  }
+}
+
+/**
  * 云服务商策略契约（策略模式）。
  * 新增服务商：实现此接口 + 在 providers/index.ts 注册，UI 通用渲染。
  *

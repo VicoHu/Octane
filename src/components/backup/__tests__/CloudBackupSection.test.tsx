@@ -72,6 +72,7 @@ vi.mock("@/services/cloud/providers", () => ({
 import { CloudBackupSection } from "../CloudBackupSection";
 import type { BackupData } from "@/shared/types";
 import type { ValidatedBackup } from "@/services/BackupService";
+import { StaleCloudConfigError } from "@/services/cloud/types";
 
 const okData: BackupData = { workspaces: [], categories: [], bookmarks: [], contexts: [], cryptoMetadata: null, taskLists: [], tasks: [], checklistItems: [], taskTags: [], taskTagAssignments: [] };
 const okBackup: ValidatedBackup = { ok: true, kind: 'backup', version: 6, exportedAt: 1000, appVersion: '0.0.0', containsTodoData: false, isLegacyWithoutTodo: false, data: okData };
@@ -182,6 +183,59 @@ describe("CloudBackupSection", () => {
     } finally {
       errorSpy.mockRestore();
     }
+  });
+
+  describe("主密码变更后云配置解不开", () => {
+    const staleHint = /主密码已变更/;
+
+    it("仅在受影响的服务商 Tab 提示重新填写", async () => {
+      const user = userEvent.setup();
+      cloudSvc.getCloudConfig.mockImplementation(async (id: "s3" | "webdav") => {
+        if (id === "webdav") throw new StaleCloudConfigError();
+        return null;
+      });
+      render(<CloudBackupSection />);
+      await waitFor(() => expect(cloudSvc.getCloudConfig).toHaveBeenCalledWith("s3"));
+      expect(screen.queryByText(staleHint)).not.toBeInTheDocument();
+
+      await user.click(screen.getByText("WebDAV"));
+      expect(await screen.findByText(staleHint)).toBeInTheDocument();
+
+      await user.click(screen.getByText("S3 兼容存储"));
+      await waitFor(() => expect(screen.queryByText(staleHint)).not.toBeInTheDocument());
+    });
+
+    it("重新填写并保存 → 提示消失", async () => {
+      const user = userEvent.setup();
+      cloudSvc.getCloudConfig.mockRejectedValue(new StaleCloudConfigError());
+      store.saveCloudConfig.mockResolvedValue(undefined);
+      render(<CloudBackupSection />);
+      await user.click(screen.getByText("WebDAV"));
+      expect(await screen.findByText(staleHint)).toBeInTheDocument();
+
+      await user.click(screen.getByRole("combobox", { name: "服务商" }));
+      await user.click(await screen.findByRole("option", { name: "坚果云" }));
+      await user.type(screen.getByLabelText("账号"), "u@example.com");
+      await user.type(screen.getByLabelText("应用密码"), "app-pwd");
+      await user.click(screen.getByRole("button", { name: "保存配置" }));
+
+      await waitFor(() => expect(screen.queryByText(staleHint)).not.toBeInTheDocument());
+      expect(store.saveCloudConfig).toHaveBeenCalledWith("webdav", {
+        webdavPreset: "jianguoyun", username: "u@example.com", password: "app-pwd",
+      });
+    });
+
+    it("清除配置 → 提示消失", async () => {
+      const user = userEvent.setup();
+      cloudSvc.getCloudConfig.mockRejectedValue(new StaleCloudConfigError());
+      store.clearCloudConfig.mockResolvedValue(undefined);
+      render(<CloudBackupSection />);
+      expect(await screen.findByText(staleHint)).toBeInTheDocument();
+
+      await user.click(screen.getByRole("button", { name: "清除配置" }));
+
+      await waitFor(() => expect(screen.queryByText(staleHint)).not.toBeInTheDocument());
+    });
   });
 
   it("点击「从云恢复」→ 下载解析成功 → 弹破坏性确认 Modal（未勾选时确认禁用）", async () => {

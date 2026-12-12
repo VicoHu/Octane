@@ -21,6 +21,7 @@ import {
   reencryptAllContexts,
   syncContextMeta,
 } from '@/services/ContextService';
+import { reencryptCloudConfigs } from '@/services/CloudStorageService';
 import { deleteRecord } from '@/shared/db/database';
 import type { PinFormat } from '@/shared/types';
 
@@ -127,6 +128,7 @@ export const useCrypto = create<CryptoState>((set) => ({
       // 提供 PIN 则信封随之重建（PIN 保持有效），否则 PIN 自动停用。
       await cryptoChangePassword(oldPassword, newPassword, async (oldKey, newKey) => {
         await reencryptAllContexts(oldKey, newKey);
+        await reencryptCloudConfigs(oldKey, newKey);
       }, pin !== undefined ? { pin } : undefined);
       const pinEnabled = await isPinEnabled();
       const pinConfig = pinEnabled ? await getPinConfig() : null;
