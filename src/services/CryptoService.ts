@@ -496,6 +496,19 @@ export async function getPinConfig(): Promise<PinConfig | null> {
   return readPinConfig();
 }
 
+/**
+ * 导入的 cryptoMetadata 落盘前，把其中的 PIN 配置换成本机的。
+ * PIN 信封只存在本机 chrome.storage、不随备份或分享包流转，包内的 pin 配置对本机无效。
+ * 盐相同即派生密钥相同（改密必换盐），本机信封仍有效 → 保留本机 PIN；否则不带 PIN。
+ */
+export function withLocalPin(
+  incoming: CryptoMetadata,
+  local: CryptoMetadata | null | undefined,
+): CryptoMetadata {
+  const { pin: _removed, ...rest } = incoming;
+  return local?.pin && local.salt === incoming.salt ? { ...rest, pin: local.pin } : rest;
+}
+
 /** 当前模式下信封是否可用（决定解锁弹窗显示 PIN 输入还是主密码） */
 export async function hasPinEnvelope(): Promise<boolean> {
   const cfg = await readPinConfig();

@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0
 
 ## [Unreleased] - 待确定
 
+### Fixed
+
+- **从云恢复后快速解锁 PIN 失效（#104）** —— 从云端或本地文件恢复备份时，备份里的加密元数据会覆盖本机的 PIN 配置，导致原 PIN 用不了、只能输主密码。现在恢复备份、导入分享包都保留本机 PIN；只有备份来自不同主密码时才停用 PIN（旧 PIN 已无法解开新数据），用主密码解锁后重新设置即可。
+
 ### Internal
 
 - **Agent 入口统一为 AGENTS.md（#103）** —— `CLAUDE.md` 改为指向 `AGENTS.md` 的软链接，项目规则只维护一份；新增「CHANGELOG 规范」：每个需求完成后把条目写入 `[Unreleased] - 待确定` 段，版本号由 `octane-release-prep` 发版时填写。
