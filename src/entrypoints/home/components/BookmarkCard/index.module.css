@@ -125,14 +125,43 @@
   line-height: 1.4;
 }
 
-.url {
-  font-size: var(--font-xs);
-  color: var(--text-muted);
+.urlRow {
+  display: flex;
+  gap: 6px;
   margin-top: 5px;
+  font-size: var(--font-xs);
+  line-height: 1.4;
+}
+
+.openLabel {
+  flex-shrink: 0;
+  font-weight: 500;
+  color: var(--primary-text);
+}
+
+.url {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  color: var(--text-muted);
+}
+
+.urlHead,
+.urlTail {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  line-height: 1.4;
+}
+
+/* 放不下时先省略前段，前段缩到一半宽后再省略结尾段 */
+.urlHead {
+  flex: 1 0 50%;
+  max-width: max-content;
+}
+
+.urlTail {
+  flex: 0 1 auto;
+  min-width: 0;
 }
 
 .description {

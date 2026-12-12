@@ -191,7 +191,7 @@ components:
 
 - **主按钮**：`action-primary` 炭灰底 + `action-primary-foreground` 浅色字；有图标时用 `action-primary-icon` 点亮，每区唯一。
 - **次按钮**：透明 ghost，`text-secondary`，hover 才显品牌色。
-- **卡片**：`card-bg` 白底，`rounded md`；favicon 回退用 `primary-dark` → 浅绿渐变（白字可读，唯一非扁平例外）。
+- **卡片**：`card-bg` 白底，`rounded md`；favicon 回退用 `primary-dark` → 浅绿渐变（白字可读，唯一非扁平例外）。书签卡片的已打开状态 = 左 3px `primary` 竖条 + `primary-text` 文字「已打开」，不单靠颜色表达。
 - **输入**：`rounded sm`，focus 用 `primary-focus` ring（白底可见）。
 - **导航/列表选中**：左 3px `primary` 竖条 + 文字提亮 + 极轻中性底；hover 用中性 fill（**不用绿**）。（DESIGN.md schema 无 border-left 属性，落地时按此规则实现。）
 - **Modal**：`rounded lg`，主按钮同主按钮规范。

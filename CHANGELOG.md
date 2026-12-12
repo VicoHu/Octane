@@ -4,7 +4,7 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/).
 
-## [Unreleased] - 待确定
+## [0.3.2.0] - 2026-12-13
 
 ### Added
 
@@ -13,6 +13,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0
 ### Changed
 
 - **界面控件恢复标准尺寸（#107）** —— 按钮、输入框、下拉框等控件此前被整体缩小了约 12.5%（按钮高 31.5px、文字 12.25px），看着偏小、不好点。现在恢复为高 36px、文字 14px，首页、待办、设置、弹窗和侧边栏同步生效。
+- **书签卡片更容易分辨（#110）** —— 卡片上的网址由只显示域名改为「域名 + 路径」，同一网站的多个书签能直接看出区别；放不下时省略中间，保留结尾。已打开的书签除左侧绿线外，还会写明「已打开」。中文网址显示原文，不再是一串编码，首页搜索结果同样适用。
 - **首页「书签 / 标签页」切换靠左排列（#107）** —— 两个切换项不再各占半屏，宽屏下切换时视线和鼠标移动更短。
 - **左侧栏未开放入口增加说明（#107）** —— 「打开标签页」图标悬停时提示「即将推出」；移除底部没有功能的空头像，以及书签列表上方容易误认为排序按钮的「拖拽排序 · 最近更新」文字。
 
@@ -24,6 +25,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0
 ### Internal
 
 - **`DESIGN.md` 控件尺寸与代码对齐（#107）** —— 标准控件高由文档记录的 40px 更正为实际的 36px（小档 32px、大档 40px），并注明 14px 正文基准只设在 `body`。
+- **修复编辑书签用例偶发失败（#110）** —— Semi 下拉框要等关闭动画结束才写入选中值，而 jsdom 不触发 `animationend`，机器繁忙时用例会随机失败并拦住推送。测试中改为关闭下拉动画；产品行为不变。
 
 ## [0.3.1.2] - 2026-12-12
 

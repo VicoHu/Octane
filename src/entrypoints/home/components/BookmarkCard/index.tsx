@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useId, useState } from 'react';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Tooltip, TooltipTrigger, TooltipContent } from '@/components/ui/tooltip';
@@ -21,11 +21,12 @@ import {
 import { Lock, MessageSquare, MoreHorizontal, Pencil, Trash2 } from 'lucide-react';
 import type { Bookmark } from '@/shared/types';
 import { useFavicon } from '@/hooks/useFavicon';
+import { displayUrl } from '../../utils/displayUrl';
 import styles from './index.module.css';
 
 interface BookmarkCardProps {
   bookmark: Bookmark;
-  /** 该书签是否匹配到当前窗口已打开的 tab（左侧竖线标识） */
+  /** 该书签是否匹配到当前窗口已打开的 tab（左侧竖线 +「已打开」文字） */
   hasOpenTab?: boolean;
   /** 匹配打开 Tab 时浏览器已解析的 favicon。 */
   runtimeFavIconUrl?: string;
@@ -43,13 +44,13 @@ export const BookmarkCard: React.FC<BookmarkCardProps> = ({ bookmark, hasOpenTab
   const [pulsing, setPulsing] = useState(false);
   // 删除二次确认 AlertDialog 受控开关（shadcn AlertDialogAction 不自动关闭，需手动置 false）
   const [deleteOpen, setDeleteOpen] = useState(false);
-  const displayUrl = (() => {
-    try {
-      return new URL(bookmark.url).hostname;
-    } catch {
-      return bookmark.url;
-    }
-  })();
+  const urlRowId = useId();
+  // 拆出最后一段单独渲染：放不下时省略中间，保留区分度最高的结尾
+  const shortUrl = displayUrl(bookmark.url);
+  const tailStart = shortUrl.lastIndexOf('/');
+  const [urlHead, urlTail] = tailStart > 0
+    ? [shortUrl.slice(0, tailStart), shortUrl.slice(tailStart)]
+    : [shortUrl, ''];
 
   // 上下文徽章 tooltip / aria-label：有加密时锁优先（设计 §2.1）
   const badgeTooltip = bookmark.hasEncryptedContext
@@ -79,6 +80,7 @@ export const BookmarkCard: React.FC<BookmarkCardProps> = ({ bookmark, hasOpenTab
         type="button"
         className={styles.mainAction}
         aria-label={`打开书签 ${bookmark.name}`}
+        aria-describedby={urlRowId}
         onClick={handleOpen}
       >
         {/* Favicon（useFavicon 加载失败时回退首字母）+ 右下角上下文徽章 */}
@@ -114,7 +116,13 @@ export const BookmarkCard: React.FC<BookmarkCardProps> = ({ bookmark, hasOpenTab
         {/* 右侧信息 */}
         <div className={styles.info}>
           <div className={styles.name}>{bookmark.name}</div>
-          <div className={styles.url}>{displayUrl}</div>
+          <div id={urlRowId} className={styles.urlRow}>
+            {hasOpenTab && <span className={styles.openLabel}>已打开</span>}{' '}
+            <span className={styles.url}>
+              <span className={styles.urlHead}>{urlHead}</span>
+              {urlTail && <span className={styles.urlTail}>{urlTail}</span>}
+            </span>
+          </div>
           {/* Issue #51：有 Tag 时第三行展示 Tag（前 3 个 + N），隐藏描述；无 Tag 时保留描述 */}
           {bookmark.tags.length > 0 ? (
             <div className={styles.tags} aria-label="书签 Tag">

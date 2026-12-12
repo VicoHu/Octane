@@ -16,13 +16,13 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { useFavicon } from '@/hooks/useFavicon';
 import { cn } from '@/lib/utils';
-import { normalizeUrl } from '@/shared/tabs/matchUrl';
 import { isSafeFavIcon } from '@/shared/tabs/safeFavIcon';
 import type { Bookmark } from '@/shared/types';
 import { useBookmarks } from '@/store/useBookmarks';
 import { useSearch } from '@/store/useSearch';
 import { useWorkspace } from '@/store/useWorkspace';
 import type { OpenTab } from '../../hooks/useOpenTabs';
+import { displayUrl } from '../../utils/displayUrl';
 import { searchHome, type BookmarkResult, type CategoryResult, type TabResult } from '../../utils/homeSearch';
 import styles from './index.module.css';
 
@@ -269,8 +269,4 @@ function ResultText({ title, detail }: { title: string; detail: string }) {
       <span className="truncate text-xs text-muted-foreground group-data-highlighted/autocomplete-item:text-secondary-foreground">{detail}</span>
     </span>
   );
-}
-
-function displayUrl(url: string): string {
-  return normalizeUrl(url)?.replace(/\/$/, '') ?? url;
 }

@@ -49,11 +49,34 @@ const renderCard = (
   );
 
 describe('BookmarkCard', () => {
-  it('渲染书签名、域名，且 favicon 缺省时回退首字母', () => {
+  it('渲染书签名，且 favicon 缺省时回退首字母', () => {
     renderCard();
     expect(screen.getByText('GitHub')).toBeInTheDocument();
-    expect(screen.getByText('github.com')).toBeInTheDocument();
     expect(screen.getByText('G')).toBeInTheDocument();
+  });
+
+  it('网址显示域名加路径，同一网站的书签可区分', () => {
+    renderCard({ url: 'https://github.com/a/b/issues' });
+    expect(screen.getByRole('button', { name: '打开书签 GitHub' }))
+      .toHaveAccessibleDescription('github.com/a/b/issues');
+  });
+
+  it('根网址只显示域名', () => {
+    renderCard({ url: 'https://github.com/' });
+    expect(screen.getByRole('button', { name: '打开书签 GitHub' }))
+      .toHaveAccessibleDescription('github.com');
+  });
+
+  it('已打开 → 卡片上显示「已打开」文字', () => {
+    renderCard({ url: 'https://github.com/a/b' }, {}, true);
+    expect(screen.getByText('已打开')).toBeVisible();
+    expect(screen.getByRole('button', { name: '打开书签 GitHub' }))
+      .toHaveAccessibleDescription('已打开 github.com/a/b');
+  });
+
+  it('未打开 → 不显示「已打开」文字', () => {
+    renderCard();
+    expect(screen.queryByText('已打开')).not.toBeInTheDocument();
   });
 
   it('点击主操作按钮 → 调用 onClick 并传入书签', async () => {
