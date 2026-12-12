@@ -12,7 +12,7 @@
 
 发生冲突时优先级如下：
 
-1. `CONTEXT.md` 的领域词汇。
+1. `GLOSSARY.md` 的领域词汇。
 2. `docs/adr/0001-workspace-owned-task-model.md` 与 `docs/adr/0002-separate-bookmark-and-task-tags.md`。
 3. 产品规格 `2026-08-03-todo-page-design.md`。
 4. 本实施规格。
