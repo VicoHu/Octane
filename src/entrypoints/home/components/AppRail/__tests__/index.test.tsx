@@ -81,6 +81,17 @@ describe('AppRail — 工作区主导航', () => {
     });
   });
 
+  it.each(['搜索', '打开标签页'])('%s 尚未开放 → 按钮禁用，悬停提示即将推出', async (label) => {
+    const user = userEvent.setup();
+    render(<AppRail activePage="home" onNavigate={onNavigate} onWorkspaceSelect={onWorkspaceSelect} />);
+
+    const button = screen.getByRole('button', { name: `${label}（即将推出）` });
+    expect(button).toBeDisabled();
+
+    await user.hover(button);
+    expect(await screen.findByRole('tooltip')).toHaveTextContent(`${label}（即将推出）`);
+  });
+
   it('主页与待办事项互斥激活，并提供当前页语义', async () => {
     const user = userEvent.setup();
     const { rerender } = render(

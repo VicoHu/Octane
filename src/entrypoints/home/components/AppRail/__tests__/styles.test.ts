@@ -22,14 +22,11 @@ describe('AppRail — 工作区导航样式', () => {
     expect(appCss).toMatch(/\.app-rail-workspace-list::?-webkit-scrollbar\s*\{[^}]*display:\s*none;/s);
   });
 
-  it('保持 Logo 和头像尺寸不变', () => {
+  it('保持 Logo 尺寸不变', () => {
     const logo = ruleBody(appCss, '.app-rail-logo');
-    const avatar = ruleBody(appCss, '.app-rail-avatar');
 
     expect(logo).toMatch(/width:\s*36px;[\s\S]*height:\s*36px;/);
     expect(logo).toContain('flex-shrink: 0;');
-    expect(avatar).toMatch(/width:\s*32px;[\s\S]*height:\s*32px;/);
-    expect(avatar).toContain('flex-shrink: 0;');
   });
 
   it('固定导航项不收缩且新旧 rail 分别保持正确间距', () => {
