@@ -60,11 +60,15 @@ vi.mock('@/services/CategoryService', () => ({
   listCategories: categoryServiceMocks.listCategories,
 }));
 
+import { semiGlobal } from '@douyinfe/semi-ui';
 import { Content } from '../../Content';
 import { Toast } from '@/components/ui/toast';
 import type { OpenTab } from '../../../hooks/useOpenTabs';
 import type { Bookmark } from '@/shared/types';
 import { useWorkspace } from '@/store/useWorkspace';
+
+// Semi Select 等下拉关闭动画的 animationend 才写入选中值，jsdom 不触发该事件；关闭动画使其同步写入
+semiGlobal.config.overrideDefaultProps = { Select: { motion: false } };
 
 beforeEach(() => {
   contentMocks.bookmarkCardSpy.mockClear();
