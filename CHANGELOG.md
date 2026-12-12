@@ -4,6 +4,13 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/).
 
+## [Unreleased] - 待确定
+
+### Internal
+
+- **Agent 入口统一为 AGENTS.md（#103）** —— `CLAUDE.md` 改为指向 `AGENTS.md` 的软链接，项目规则只维护一份；新增「CHANGELOG 规范」：每个需求完成后把条目写入 `[Unreleased] - 待确定` 段，版本号由 `octane-release-prep` 发版时填写。
+- **启用 Matt Pocock skills（#102）** —— 以项目级插件启用 `mattpocock-skills`，领域词汇表 `CONTEXT.md` 改名为 `GLOSSARY.md` 以便其识别，并同步各处引用。
+
 ## [0.3.1.1] - 2026-12-11
 
 ### Fixed

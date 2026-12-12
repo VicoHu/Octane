@@ -116,6 +116,12 @@
 - 提交前 `pnpm run typecheck`（husky pre-push 自动跑）+ `pnpm run test` 必须双绿。
 - 写新组件测试前，参考 `tests/spike-semi-jsdom.test.tsx`（jsdom 真实渲染范本，Semi 时期遗留但模式仍适用 ui 组件）和 `src/services/__tests__/CryptoService.test.ts`（逻辑层标杆）。
 
+## CHANGELOG 规范
+每完成一个需求的修改，都在同一个 PR 内更新 `CHANGELOG.md`，条目写入后该需求才算完成：
+- 写入顶部的 `## [Unreleased] - 待确定` 段；没有该段时，在第一个 `## [` 之前新建。
+- 分类与条目写法见 `.claude/skills/octane-release-prep/SKILL.md` 的 A4，条目带上 issue 或 PR 编号（`octane-tag` 按编号检查漏记）。
+- 版本号与日期留给 `octane-release-prep` 在发版时填写。
+
 ## Agent skills
 
 ### Issue tracker
