@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
 
@@ -27,6 +27,7 @@ vi.mock('../components/AppRail', () => ({
   AppRail: (props: {
     activePage: 'home' | 'tasks';
     onNavigate: (page: 'home' | 'tasks') => void;
+    onSearch: () => void;
     onWorkspaceSelect: (workspaceId: string) => void;
   }) => {
     appMocks.appRailSpy(props);
@@ -34,6 +35,7 @@ vi.mock('../components/AppRail', () => ({
       <nav>
         <button aria-label="测试主页入口" onClick={() => props.onNavigate('home')}>主页</button>
         <button aria-label="测试待办入口" onClick={() => props.onNavigate('tasks')}>待办事项</button>
+        <button aria-label="测试搜索入口" onClick={() => props.onSearch()}>搜索</button>
         <button aria-label="测试切换工作区" onClick={() => props.onWorkspaceSelect('w2')}>切换工作区</button>
       </nav>
     );
@@ -62,6 +64,7 @@ vi.mock('@/components/UnlockModal', () => ({ UnlockModal: () => null }));
 // 可控 store：实例化时捕获方法用于断言
 const loadWorkspaces = vi.fn(async () => {});
 const loadBookmarks = vi.fn(async () => {});
+const loadAllByWorkspace = vi.fn(async () => {});
 const checkStatus = vi.fn();
 const loadPinnedTabs = vi.fn(async () => {});
 
@@ -84,7 +87,7 @@ vi.mock('@/store/useWorkspace', () => ({
 }));
 vi.mock('@/store/useBookmarks', () => ({
   useBookmarks: (sel: (s: Record<string, unknown>) => unknown) =>
-    sel({ loadBookmarks }),
+    sel({ loadBookmarks, loadAllByWorkspace }),
 }));
 vi.mock('@/store/useCrypto', () => ({
   useCrypto: (sel: (s: Record<string, unknown>) => unknown) => sel({ checkStatus }),
@@ -97,6 +100,7 @@ vi.mock('@/store/usePinnedTabs', () => ({
 
 import App from '../App';
 import { useWorkspace } from '@/store/useWorkspace';
+import { useSearch } from '@/store/useSearch';
 import { useTodoData } from '@/store/useTodoData';
 import { useTodoView } from '@/store/useTodoView';
 import { switchWorkspace } from '../utils/workspaceSwitcher';
@@ -136,6 +140,7 @@ beforeEach(() => {
   TestBC.instances = {};
   (globalThis as unknown as { BroadcastChannel: typeof TestBC }).BroadcastChannel =
     TestBC;
+  useSearch.setState({ focusRequested: false });
   useWorkspace.setState({
     currentWorkspaceId: 'w1',
     currentCategoryId: 'c1',
@@ -178,6 +183,27 @@ describe('App 页面切换', () => {
     await user.click(screen.getByRole('button', { name: '测试主页入口' }));
     expect(screen.getByLabelText('书签页面实例 1')).toBeVisible();
     expect(appMocks.contentMounts).toBe(1);
+  });
+
+  it('待办页点击搜索 → 回到主页并请求聚焦搜索框', async () => {
+    const user = userEvent.setup();
+    render(<App />);
+    await user.click(screen.getByRole('button', { name: '测试待办入口' }));
+    await user.click(screen.getByRole('button', { name: '测试搜索入口' }));
+
+    expect(screen.getByText('书签内容')).toBeVisible();
+    expect(useSearch.getState().focusRequested).toBe(true);
+  });
+
+  it('待办草稿 gate 拒绝时点击搜索 → 留在待办页，不请求聚焦', async () => {
+    const user = userEvent.setup();
+    appMocks.todoLeaveGuard = vi.fn(async () => {});
+    render(<App />);
+    await user.click(screen.getByRole('button', { name: '测试待办入口' }));
+    await user.click(screen.getByRole('button', { name: '测试搜索入口' }));
+
+    expect(screen.getByText('待办内容')).toBeVisible();
+    expect(useSearch.getState().focusRequested).toBe(false);
   });
 
   it('重新挂载时默认显示主页', async () => {
@@ -238,6 +264,13 @@ describe('App 全量导入订阅', () => {
     expect(invalidate).toHaveBeenCalledOnce();
     expect(useTodoView.getState().selectedTaskId).toBeNull();
   });
+
+  it('导入完成 → 重新加载当前工作区全部书签，搜索不使用旧数据', async () => {
+    render(<App />);
+    TestBC.emit('octane-import', { kind: 'replace-all' });
+
+    await waitFor(() => expect(loadAllByWorkspace).toHaveBeenCalledWith('w1'));
+  });
 });
 
 describe('App DB_NAME 订阅（T6）', () => {
@@ -255,6 +288,13 @@ describe('App DB_NAME 订阅（T6）', () => {
     await Promise.resolve();
     await Promise.resolve();
     expect(loadBookmarks).toHaveBeenCalledWith('c1');
+  });
+
+  it('store=bookmarks → 同时刷新当前工作区全部书签（搜索与去重的数据源）', async () => {
+    render(<App />);
+    TestBC.emit('octane-db', { store: 'bookmarks', action: 'put' });
+
+    await waitFor(() => expect(loadAllByWorkspace).toHaveBeenCalledWith('w1'));
   });
 
   it('待办表广播 → 标记 TodoData 失效', async () => {
