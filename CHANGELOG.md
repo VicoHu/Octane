@@ -4,7 +4,7 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/).
 
-## [Unreleased] - 待确定
+## [0.3.2.0] - 2026-12-13
 
 ### Added
 
@@ -25,6 +25,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0
 ### Internal
 
 - **`DESIGN.md` 控件尺寸与代码对齐（#107）** —— 标准控件高由文档记录的 40px 更正为实际的 36px（小档 32px、大档 40px），并注明 14px 正文基准只设在 `body`。
+- **修复编辑书签用例偶发失败（#110）** —— Semi 下拉框要等关闭动画结束才写入选中值，而 jsdom 不触发 `animationend`，机器繁忙时用例会随机失败并拦住推送。测试中改为关闭下拉动画；产品行为不变。
 
 ## [0.3.1.2] - 2026-12-12
 
