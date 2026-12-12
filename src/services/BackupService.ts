@@ -19,7 +19,7 @@ import type {
 } from '@/shared/types';
 import { exportAllData, replaceAllDataRaw, mergeImportRaw, getAll, getByKey, broadcastChange, broadcastImport } from '@/shared/db/database';
 import { syncContextMeta } from '@/services/ContextService';
-import { lock } from '@/services/CryptoService';
+import { disablePin, lock, withLocalPin } from '@/services/CryptoService';
 import { remapShareIds, resolveNameConflicts, filterEncryptedBySalt, recomputeRedundancy, reorderForImport } from '@/services/shareImport';
 import type { ExistingNames } from '@/services/shareImport';
 import { validateTag, MAX_TAG_LENGTH, MAX_TAG_COUNT } from '@/shared/utils/tagRules';
@@ -384,7 +384,7 @@ export async function parseBackupFile(file: File): Promise<ValidationResult> {
 }
 
 /**
- * 应用导入：覆盖事务 → 重算冗余字段 → lock session → 广播。
+ * 应用导入：覆盖事务（保留本机 PIN）→ 重算冗余字段 → lock session → 广播。
  * 必须在 background service worker 调用（事务不可被 popup 中断）。
  *
  * 数据完整性优先：replaceAllDataRaw 事务一旦 await tx.done 即已落盘。
@@ -393,7 +393,10 @@ export async function parseBackupFile(file: File): Promise<ValidationResult> {
  * session 旧密钥残留 + salt 已变的半死态。
  */
 export async function applyImport(data: BackupData): Promise<void> {
-  await replaceAllDataRaw(data);
+  const cryptoMetadata = data.cryptoMetadata
+    ? withLocalPin(data.cryptoMetadata, await getByKey<CryptoMetadata>('cryptoMetadata', 'singleton'))
+    : null;
+  await replaceAllDataRaw({ ...data, cryptoMetadata });
   // 重算冗余字段：防备份被篡改导致解锁 gate 错乱。
   // 视为非致命：单个 bookmark 元数据异常不应阻断后续 lock / 广播。
   try {
@@ -405,6 +408,8 @@ export async function applyImport(data: BackupData): Promise<void> {
   }
   // 清 session 旧密钥：salt 已变，旧密钥与新数据不匹配。必执行。
   await lock();
+  // 备份来自不同主密码：本机信封包装的是旧密钥，已无法使用，擦除残留。
+  if (cryptoMetadata && !cryptoMetadata.pin) await disablePin();
   // 广播：side panel（store 级，按 spec 对 5 表显式触发）+ home（全量 import 事件）
   broadcastChange('workspaces', 'put');
   broadcastChange('categories', 'put');
@@ -527,10 +532,10 @@ export async function applyShareImport(
     senderSalt,
     receiverMeta,
   );
-  // 9. cryptoMetadata 写入决策:接收方无 / salt 相同 → 写发送方;salt 不同 → 不写(保留接收方)
+  // 9. cryptoMetadata 写入决策:接收方无 / salt 相同 → 写发送方(PIN 以接收方为准);salt 不同 → 不写(保留接收方)
   const writeMeta =
     !receiverMeta || senderSalt === null || senderSalt === receiverMeta.salt
-      ? resolved.cryptoMetadata
+      ? resolved.cryptoMetadata && withLocalPin(resolved.cryptoMetadata, receiverMeta)
       : undefined;
   // 10. 单事务合并(cryptoMetaToWrite 为 null/undefined 时不写)
   await mergeImportRaw({ ...resolved, contexts: filteredContexts }, writeMeta ?? undefined);
