@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useWorkspace } from '@/store/useWorkspace';
 import { useBookmarks } from '@/store/useBookmarks';
 import { useCrypto } from '@/store/useCrypto';
+import { useSearch } from '@/store/useSearch';
 import { useTodoData } from '@/store/useTodoData';
 import { useTodoView } from '@/store/useTodoView';
 import { AppRail, type AppPage } from './components/AppRail';
@@ -33,6 +34,7 @@ const App: React.FC = () => {
   const currentWorkspaceId = useWorkspace((s) => s.currentWorkspaceId);
   const workspaces = useWorkspace((s) => s.workspaces);
   const loadBookmarks = useBookmarks((s) => s.loadBookmarks);
+  const loadAllByWorkspace = useBookmarks((s) => s.loadAllByWorkspace);
   const checkStatus = useCrypto((s) => s.checkStatus);
   const openTabs = useOpenTabs({ currentWorkspaceId, workspaces });
   const [activePage, setActivePage] = useState<AppPage>('home');
@@ -43,10 +45,11 @@ const App: React.FC = () => {
   const registerTodoLeaveGuard = useCallback((guard: TodoLeaveGuard | null) => {
     todoLeaveGuardRef.current = guard;
   }, []);
-  const navigate = (page: AppPage) => {
+  const navigate = (page: AppPage, onNavigated?: () => void) => {
     const transition = () => {
       if (page === 'tasks') setHasVisitedTasks(true);
       setActivePage(page);
+      onNavigated?.();
     };
     if (activePage === 'tasks' && page !== 'tasks' && todoLeaveGuardRef.current) {
       void todoLeaveGuardRef.current(transition);
@@ -93,8 +96,9 @@ const App: React.FC = () => {
       // 兜底：loadWorkspaces 现从 storage 恢复 currentCategoryId（per-workspace last-cat）。
       // 自备份自恢复场景下若恢复的 ID 与当前一致 → useEffect([currentCategoryId]) 不触发 →
       // loadBookmarks 不调，书签列表陈旧。这里手动补一次。
-      const cat = useWorkspace.getState().currentCategoryId;
+      const { currentCategoryId: cat, currentWorkspaceId: wsId } = useWorkspace.getState();
       if (cat) loadBookmarks(cat);
+      if (wsId) void loadAllByWorkspace(wsId);
       useTodoData.getState().invalidate();
       useTodoView.getState().selectTask(null);
     };
@@ -102,7 +106,7 @@ const App: React.FC = () => {
     return () => {
       channel?.close();
     };
-  }, [checkStatus, loadWorkspaces, loadBookmarks]);
+  }, [checkStatus, loadWorkspaces, loadBookmarks, loadAllByWorkspace]);
 
   // 订阅跨 context 数据变更：sidepanel 等写入（putRecord/deleteRecord）后广播
   // {store, action}，按 store 分发刷新对应切片。getState() 在 callback 内取最新值，
@@ -119,8 +123,12 @@ const App: React.FC = () => {
         const wsId = useWorkspace.getState().currentWorkspaceId;
         if (wsId) await usePinnedTabs.getState().loadPinnedTabs(wsId);
       } else if (store === 'bookmarks') {
-        const cat = useWorkspace.getState().currentCategoryId;
-        if (cat) await loadBookmarks(cat);
+        const { currentCategoryId: cat, currentWorkspaceId: wsId } = useWorkspace.getState();
+        // 全工作区书签是搜索与标签页去重的数据源，需与当前分类一起刷新
+        await Promise.all([
+          cat ? loadBookmarks(cat) : undefined,
+          wsId ? loadAllByWorkspace(wsId) : undefined,
+        ]);
       } else if (store === 'workspaces' || store === 'categories') {
         // workspaces 表变更刷新工作区列表；categories 也走 loadWorkspaces——它会
         // 连带重载当前 ws 的 categories 并恢复 currentCategoryId（Sidebar 依赖此）。
@@ -131,7 +139,7 @@ const App: React.FC = () => {
     return () => {
       channel?.close();
     };
-  }, [loadWorkspaces, loadBookmarks]);
+  }, [loadWorkspaces, loadBookmarks, loadAllByWorkspace]);
 
   // home 已纳入 UnlockSession surface 体系（#96）：闲置自动锁定 / 连带锁定清标记后，
   // 监听 session 区变化刷新解锁态，让 UnlockModal 与加密 UI 即时响应（参照 useEncryptedContexts 模式）。
@@ -161,6 +169,7 @@ const App: React.FC = () => {
           <AppRail
             activePage={activePage}
             onNavigate={navigate}
+            onSearch={() => navigate('home', useSearch.getState().requestFocus)}
             onWorkspaceSelect={(workspaceId) => void handleWorkspaceSelect(workspaceId)}
           />
           <HomePageShell
