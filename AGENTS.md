@@ -128,4 +128,4 @@ Use the default labels `needs-triage`, `needs-info`, `ready-for-agent`, `ready-f
 
 ### Domain docs
 
-This is a single-context repository. Domain guidance lives in `CONTEXT.md` and `docs/adr/` when those files exist. See `docs/agents/domain.md`.
+This is a single-context repository. Domain guidance lives in `GLOSSARY.md` and `docs/adr/` when those files exist. See `docs/agents/domain.md`.
