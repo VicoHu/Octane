@@ -18,10 +18,11 @@ export type AppPage = 'home' | 'tasks';
 interface AppRailProps {
   activePage: AppPage;
   onNavigate: (page: AppPage) => void;
+  onSearch: () => void;
   onWorkspaceSelect: (workspaceId: string) => void;
 }
 
-export function AppRail({ activePage, onNavigate, onWorkspaceSelect }: AppRailProps) {
+export function AppRail({ activePage, onNavigate, onSearch, onWorkspaceSelect }: AppRailProps) {
   const workspaces = useWorkspace((state) => state.workspaces);
   const currentWorkspaceId = useWorkspace((state) => state.currentWorkspaceId);
   const switching = useWorkspace((state) => state.switching);
@@ -81,9 +82,9 @@ export function AppRail({ activePage, onNavigate, onWorkspaceSelect }: AppRailPr
           >
             <CheckSquare />
           </PrimaryNavigationButton>
-          <ComingSoonButton label="搜索">
+          <PrimaryNavigationButton active={false} label="搜索" onClick={onSearch}>
             <Search />
-          </ComingSoonButton>
+          </PrimaryNavigationButton>
           <ComingSoonButton label="打开标签页">
             <ExternalLink />
           </ComingSoonButton>

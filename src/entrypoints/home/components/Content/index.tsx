@@ -1,6 +1,5 @@
 import React, { useEffect, useState, useRef, useCallback, useMemo } from 'react';
 import { Form } from '@douyinfe/semi-ui';
-import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
@@ -12,7 +11,7 @@ import {
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Toast } from '@/components/ui/toast';
-import { Plus, Search, X } from 'lucide-react';
+import { Plus } from 'lucide-react';
 import { useWorkspace } from '@/store/useWorkspace';
 import { useBookmarks } from '@/store/useBookmarks';
 import { useSearch } from '@/store/useSearch';
@@ -23,9 +22,10 @@ import { focusTab } from '@/shared/tabs/focusTab';
 import { openUrlInNewTab } from '@/shared/tabs/openTab';
 import * as CategoryService from '@/services/CategoryService';
 import * as BookmarkService from '@/services/BookmarkService';
-import { cn } from '@/lib/utils';
 import { buildTagSuggestions, normalizeTags } from '@/shared/utils/tagRules';
+import { bookmarkMatchesQuery } from '../../utils/homeSearch';
 import { BookmarkCard } from '../BookmarkCard';
+import { HomeSearch, type ModifierKeys } from './HomeSearch';
 import { TagFilter } from './TagFilter';
 import { SortableBookmarkCard } from '../BookmarkCard/SortableBookmarkCard';
 import { SortableOverlay } from '../dnd/SortableOverlay';
@@ -73,6 +73,7 @@ export const Content: React.FC<ContentProps> = ({ openTabs, active = true }) => 
   const categories = useWorkspace((s) => s.categories);
   const currentCategoryId = useWorkspace((s) => s.currentCategoryId);
   const currentWorkspaceId = useWorkspace((s) => s.currentWorkspaceId);
+  const selectCategory = useWorkspace((s) => s.selectCategory);
   const bookmarks = useBookmarks((s) => s.bookmarks);
   const allBookmarks = useBookmarks((s) => s.allBookmarks);
   const loading = useBookmarks((s) => s.loading);
@@ -83,6 +84,8 @@ export const Content: React.FC<ContentProps> = ({ openTabs, active = true }) => 
   const loadPinnedTabs = usePinnedTabs((s) => s.loadPinnedTabs);
   const query = useSearch((s) => s.query);
   const setQuery = useSearch((s) => s.setQuery);
+  const focusRequested = useSearch((s) => s.focusRequested);
+  const clearFocusRequest = useSearch((s) => s.clearFocusRequest);
 
   const [showAddModal, setShowAddModal] = useState(false);
   // Tag 筛选：当前 Category 内已选 Tag 集合（#52；记忆范围/切换恢复属 #53/#54）
@@ -241,19 +244,19 @@ export const Content: React.FC<ContentProps> = ({ openTabs, active = true }) => 
     return () => window.removeEventListener('keydown', focusSearch);
   }, [active]);
 
+  // 左侧栏「搜索」入口：从待办页返回时需等首页可见后才能聚焦
+  useEffect(() => {
+    if (!active || !focusRequested) return;
+    searchInputRef.current?.focus();
+    clearFocusRequest();
+  }, [active, clearFocusRequest, focusRequested]);
+
   // 过滤书签：文本搜索（名称/URL/描述/Tag 名称）AND Tag 筛选（多选 AND）
   const filteredBookmarks = useMemo(() => {
     let result = bookmarks;
     // 文本搜索：扩展匹配 Tag 名称（#52）
     if (query) {
-      const q = query.toLowerCase();
-      result = result.filter(
-        (b) =>
-          b.name.toLowerCase().includes(q) ||
-          b.url.toLowerCase().includes(q) ||
-          b.description.toLowerCase().includes(q) ||
-          b.tags.some((t) => t.toLowerCase().includes(q)),
-      );
+      result = result.filter((b) => bookmarkMatchesQuery(b, query));
     }
     // Tag 筛选：书签必须同时包含所有已选 Tag（AND 语义）
     if (selectedFilterTags.length > 0) {
@@ -396,7 +399,7 @@ export const Content: React.FC<ContentProps> = ({ openTabs, active = true }) => 
     }
   };
 
-  const handleTabClick = (tab: OpenTab, event?: React.MouseEvent<HTMLButtonElement>) => {
+  const handleTabClick = (tab: OpenTab, event?: ModifierKeys) => {
     if (event?.metaKey || event?.ctrlKey) {
       void openUrlInNewTab(tab.url, false).catch(() => Toast.error('打开失败'));
       return;
@@ -405,7 +408,7 @@ export const Content: React.FC<ContentProps> = ({ openTabs, active = true }) => 
     void focusTab(tab.tabId, tab.url);
   };
 
-  const handleCardClick = (bookmark: Bookmark, event?: React.MouseEvent<HTMLButtonElement>) => {
+  const handleCardClick = (bookmark: Bookmark, event?: ModifierKeys) => {
     if (event?.metaKey || event?.ctrlKey) {
       void openUrlInNewTab(bookmark.url, false).catch(() => Toast.error('打开失败'));
       return;
@@ -419,6 +422,11 @@ export const Content: React.FC<ContentProps> = ({ openTabs, active = true }) => 
     } else {
       void openUrlInNewTab(bookmark.url, true).catch(() => Toast.error('打开失败'));
     }
+  };
+
+  const handleSearchCategory = (categoryId: string) => {
+    selectCategory(categoryId);
+    setActiveView('bookmarks');
   };
 
   const handleViewContexts = (bookmark: Bookmark) => {
@@ -534,29 +542,13 @@ export const Content: React.FC<ContentProps> = ({ openTabs, active = true }) => 
           </span>
         )}
 
-        <div className={cn('relative', styles.searchInput)}>
-          <Search className="pointer-events-none absolute top-1/2 left-2 size-4 -translate-y-1/2 opacity-50" />
-          <Input
-            ref={searchInputRef}
-            placeholder="搜索书签、分类或已打开页面..."
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            className="pr-8 pl-8"
-          />
-          {query && (
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon-xs"
-              onClick={() => setQuery('')}
-              className="absolute top-1/2 right-1 -translate-y-1/2 opacity-50 hover:opacity-100"
-              aria-label="清除搜索"
-            >
-              <X />
-            </Button>
-          )}
-          {!query && <kbd className={styles.searchShortcut}>⌘ K</kbd>}
-        </div>
+        <HomeSearch
+          openTabs={openTabs}
+          inputRef={searchInputRef}
+          onOpenBookmark={handleCardClick}
+          onOpenTab={handleTabClick}
+          onSelectCategory={handleSearchCategory}
+        />
 
         <Button variant="default" onClick={openAddManual}>
           <Plus data-icon="inline-start" />
@@ -567,7 +559,7 @@ export const Content: React.FC<ContentProps> = ({ openTabs, active = true }) => 
       {/* 搜索提示(仅书签视图) */}
       {activeView === 'bookmarks' && query && (
         <div className={styles.searchHint}>
-          找到 {filteredBookmarks.length} 个结果（加密上下文内容不参与搜索）
+          当前分类找到 {filteredBookmarks.length} 个（加密上下文内容不参与搜索）
         </div>
       )}
 
@@ -597,7 +589,7 @@ export const Content: React.FC<ContentProps> = ({ openTabs, active = true }) => 
             </div>
           ) : filteredBookmarks.length === 0 ? (
             <EmptyState
-              message={hasFilter ? '没有找到匹配的书签' : '添加你的第一个书签'}
+              message={hasFilter ? '当前分类没有找到匹配的书签' : '添加你的第一个书签'}
               actionLabel={hasFilter ? undefined : '添加书签'}
               onAction={hasFilter ? undefined : openAddManual}
               // 组合空状态（#53）：同时提供清空搜索与清除全部 Tag 筛选入口
