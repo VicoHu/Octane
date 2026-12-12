@@ -584,7 +584,6 @@ export const Content: React.FC<ContentProps> = ({ openTabs, active = true }) => 
               selectedTags={selectedFilterTags}
               onChange={setSelectedFilterTags}
             />
-            <span>拖拽排序 · 最近更新</span>
           </div>
           {loading ? (
             <div className={styles.grid}>

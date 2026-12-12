@@ -103,12 +103,6 @@
   font-size: var(--font-sm);
 }
 
-.summaryRow span {
-  margin-left: auto;
-  color: var(--text-secondary);
-  font-size: var(--font-xs);
-}
-
 @media (min-width: 768px) {
   .grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -141,7 +135,9 @@
    shadcn 在 active trigger 上加 data-active。 */
 .tabsList {
   display: flex;
+  justify-content: flex-start;
   width: 100%;
+  height: 48px;
   gap: 22px;
   padding: 0;
   background: transparent;
@@ -150,6 +146,7 @@
 }
 .tabsTrigger {
   display: inline-flex;
+  flex: none;
   align-items: center;
   min-height: 48px;
   padding: 0 2px;
@@ -180,6 +177,7 @@
   height: 3px;
   border-radius: 3px 3px 0 0;
   background: var(--primary);
+  opacity: 1; /* 覆盖 ui/tabs 默认的 after:opacity-0 */
 }
 
 @media (max-width: 1050px) {
