@@ -63,7 +63,7 @@ git log --oneline origin/master..HEAD                      # 本分支未合并�
 ### A4. 更新 CHANGELOG.md
 
 **定版：**
-- 文件里有 `## [Unreleased]` 时，把它改成 `## [<NEW>] - <今天 YYYY-MM-DD>`；
+- 文件里有 `## [Unreleased] - 待确定` 时，把这一整行改成 `## [<NEW>] - <今天 YYYY-MM-DD>`；
 - 没有时，在第一个 `## [` 之前插入新段。
 
 **补全条目：** 把 A3 收集的改动和段内已有条目逐一对照，补上遗漏的部分。开发期间常有 PR 合并了却没写 CHANGELOG，这一步就是兜底。
