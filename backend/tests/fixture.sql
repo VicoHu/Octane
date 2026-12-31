@@ -7,7 +7,13 @@ create role test_y;
 create role test_unknown;
 grant authenticated to test_x, test_y, test_unknown;
 create schema auth;
-create function auth.uid() returns text language sql stable return session_user::text;
+-- 仅由本地事务注入合成声明。水位测试未设置声明时沿用测试会话身份。
+create function auth.jwt() returns jsonb language sql stable
+  return nullif(current_setting('octane_test.claims', true), '')::jsonb;
+create function auth.uid() returns text language sql stable
+  return case when auth.jwt() is null then session_user::text else auth.jwt()->>'sub' end;
+create function auth.role() returns text language sql stable return auth.jwt()->>'role';
+create function auth.email() returns text language sql stable return auth.jwt()->>'email';
 grant usage on schema auth to authenticated;
 
 -- 仅模拟“可信服务已确认账号可用且邮箱已验证”，不假定 CloudBase 的 JWT 有该字段。

@@ -335,4 +335,60 @@ describe('CloudBase 后台命令', () => {
     expect(result).toMatchObject({ signedIn: false, revoked: false });
     expect(request).toHaveBeenCalledTimes(1);
   });
+
+  it.each([{ owner: 'Y' }, { path: '/other' }])('身份检查包含额外字段 %o → 发包前拒绝', async (extra) => {
+    const active = await login();
+    const command = { type: 'octane:p0', action: 'checkAccess', sessionId: active?.sessionId };
+
+    const result = handleCloudCommand({ ...command, ...extra }, home);
+
+    expect(result).toBeUndefined();
+    expect(request).toHaveBeenCalledTimes(1);
+  });
+
+  it('重启丢失访问凭据 → 身份检查要求先刷新，不能发送旧凭据', async () => {
+    const active = await login();
+    Object.assign(chrome.storage, { session: storage() });
+
+    const result = await handleCloudCommand({
+      type: 'octane:p0', action: 'checkAccess', sessionId: active?.sessionId,
+    }, home);
+
+    expect(result).toEqual({ error: '请先刷新会话' });
+    expect(request).toHaveBeenCalledTimes(1);
+  });
+
+  it('主动检查身份 → 固定无参 RPC 仅返回三项布尔证据', async () => {
+    const active = await login();
+    const command = { type: 'octane:p0', action: 'checkAccess', sessionId: active?.sessionId };
+    const evidence = { hasOwner: true, hasEmail: false, emailVerified: false };
+    request.mockResolvedValueOnce(Response.json(evidence));
+
+    const result = await handleCloudCommand(command, home);
+
+    expect(result).toEqual({ evidence });
+    expect(request).toHaveBeenLastCalledWith(
+      'https://octane-test.api.tcloudbasegateway.com/v1/rdb/rest/rpc/octane_p0_access_v1',
+      expect.objectContaining({
+        method: 'POST', body: '{}', redirect: 'error', credentials: 'omit',
+        headers: expect.objectContaining({ Authorization: 'Bearer access-x' }),
+      }),
+    );
+  });
+
+  it.each([
+    null,
+    { hasOwner: false, hasEmail: false, emailVerified: false },
+    { hasOwner: true, hasEmail: false, emailVerified: 'true' },
+    { hasOwner: true, hasEmail: 'unknown', emailVerified: false },
+  ])('身份探针返回无效声明 %o → 不可转发给页面', async (reply) => {
+    const active = await login();
+    request.mockResolvedValueOnce(Response.json(reply));
+
+    const result = await handleCloudCommand({
+      type: 'octane:p0', action: 'checkAccess', sessionId: active?.sessionId,
+    }, home);
+
+    expect(result).toEqual({ error: '无法核实身份声明' });
+  });
 });

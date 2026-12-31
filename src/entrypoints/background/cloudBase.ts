@@ -3,6 +3,7 @@ import { AuthError, authOrigin, createAuth } from '@/services/sync/auth';
 type Sender = Pick<chrome.runtime.MessageSender, 'id' | 'url' | 'frameId'>;
 const fields = {
   status: {},
+  checkAccess: { sessionId: 36 },
   signOut: { sessionId: 36 },
   refresh: { sessionId: 36 },
   signIn: { sessionId: 36, email: 254, password: 1024 },
@@ -56,7 +57,7 @@ async function execute(command: CloudCommand) {
     return { signedIn: false, needsRefresh: true, sessionId: state.sessionId };
   }
   if (command.action !== 'status') {
-    const needsLogin = command.action === 'refresh' || command.action === 'signOut';
+    const needsLogin = command.action === 'refresh' || command.action === 'signOut' || command.action === 'checkAccess';
     if (needsLogin !== !!state.sub || command.sessionId !== state.sessionId) return { error: '会话已变化，请重新打开设置' };
     const envId = origin && new URL(origin).hostname.split('.')[0];
     const publishableKey = import.meta.env.OCTANE_P0_KEY;
@@ -71,6 +72,10 @@ async function execute(command: CloudCommand) {
       return { error: '请重新授权测试环境' };
     }
     const auth = createAuth({ envId, publishableKey }, state.deviceId);
+    if (command.action === 'checkAccess') {
+      if (!previous?.accessToken) return { error: '请先刷新会话' };
+      return { evidence: await auth.checkAccess(previous.accessToken) };
+    }
     if (command.action === 'signOut') {
       const revoked = previous?.sessionId === command.sessionId && !!previous.accessToken &&
         await auth.signOut(previous.accessToken).then(() => true, () => false);

@@ -213,4 +213,22 @@ describe('云端鉴权 HTTP 适配器', () => {
 
     await expect(pending).rejects.toThrow('请求过于频繁，请稍后重试');
   });
+
+  it('刷新凭据只在请求体提交，不能把公开 Key 当成用户凭据', async () => {
+    http.mockResolvedValue(Response.json(session));
+
+    await createAuth(config, 'device-b').refresh('current-refresh');
+
+    const headers = new Headers(http.mock.calls[0]?.[1]?.headers);
+    expect(headers.get('x-device-id')).toBe('device-b');
+    expect(headers.has('Authorization')).toBe(false);
+  });
+
+  it('登录收到空正文的 403 → 提示核对扩展来源，不误报密码错误', async () => {
+    http.mockResolvedValue(new Response(null, { status: 403 }));
+
+    const result = createAuth(config, 'device-a').signIn(email, '示例密码');
+
+    await expect(result).rejects.toThrow('网关拒绝登录，请核对扩展来源和测试环境配置');
+  });
 });

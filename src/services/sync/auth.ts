@@ -25,15 +25,18 @@ export function authOrigin(envId: string): string {
 }
 
 export function createAuth({ envId, publishableKey }: AuthConfig, deviceId: string) {
-  const base = `${authOrigin(envId)}/auth/v1`;
+  const origin = authOrigin(envId);
+  const probe = 'octane_p0_access_v1';
 
   async function post(path: string, data: Record<string, string>, bearer = publishableKey) {
     if (!publishableKey.trim()) throw new AuthError('未配置云端鉴权');
-    const response = await fetch(`${base}/${path}`, {
+    const url = path === probe ? `${origin}/v1/rdb/rest/rpc/${probe}` : `${origin}/auth/v1/${path}`;
+    const response = await fetch(url, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        Authorization: `Bearer ${bearer}`,
+        // 刷新使用请求体里的轮换凭据，网关会拒绝额外的公开 Bearer。
+        ...(path === 'token' ? {} : { Authorization: `Bearer ${bearer}` }),
         'x-device-id': deviceId,
       },
       body: JSON.stringify(data),
@@ -59,6 +62,9 @@ export function createAuth({ envId, publishableKey }: AuthConfig, deviceId: stri
         throw new AuthError(Number.isSafeInteger(wait) && wait > 0
           ? `请求过于频繁，请在 ${wait} 秒后重试`
           : '请求过于频繁，请稍后重试');
+      }
+      if (path === 'signin' && response.status === 403 && !body) {
+        throw new AuthError('网关拒绝登录，请核对扩展来源和测试环境配置');
       }
       throw new AuthError('云端鉴权失败，请重试');
     }
@@ -91,6 +97,13 @@ export function createAuth({ envId, publishableKey }: AuthConfig, deviceId: stri
   }
 
   return {
+    async checkAccess(accessToken: string) {
+      const { hasOwner, hasEmail, emailVerified } = await post(probe, {}, accessToken) ?? {};
+      if (hasOwner !== true || typeof hasEmail !== 'boolean' || typeof emailVerified !== 'boolean') {
+        throw new AuthError('无法核实身份声明');
+      }
+      return { hasOwner, hasEmail, emailVerified };
+    },
     async sendCode(email: string) {
       const body = await post('verification', { email, target: 'ANY' });
       return required(body?.verification_id);
