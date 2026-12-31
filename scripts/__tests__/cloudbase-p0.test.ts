@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { cloudbaseP0Config } from '../../scripts/cloudbase-p0';
+import { cloudbaseP0Config } from '../cloudbase-p0';
 
 // 只验证打包选项。合成载荷取自 Auth v3 的 Publishable Key 字段示例，无真实签名。
 const issuer = 'https://p0-test.ap-shanghai.tcb-api.tencentcloudapi.com';

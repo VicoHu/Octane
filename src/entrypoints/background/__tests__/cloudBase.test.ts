@@ -64,9 +64,7 @@ describe('CloudBase 后台命令', () => {
   it('邮箱登录只请求认证服务，跨页面保持登录且不向页面返回令牌', async () => {
     const status = { type: 'octane:p0', action: 'status' };
     const initial = await handleCloudCommand(status, home);
-    request.mockResolvedValueOnce(Response.json({
-      sub: 'X', token_type: 'Bearer', expires_in: 7200, access_token: 'access-x', refresh_token: 'refresh-x',
-    }));
+    request.mockResolvedValueOnce(Response.json(tokens));
 
     const result = await handleCloudCommand({
       type: 'octane:p0', action: 'signIn', sessionId: initial?.sessionId,
@@ -109,9 +107,7 @@ describe('CloudBase 后台命令', () => {
 
   it('两个页面同时登录 → 只接受第一个，旧代号不能覆盖新会话', async () => {
     const initial = await handleCloudCommand({ type: 'octane:p0', action: 'status' }, home);
-    request.mockImplementation(async () => Response.json({
-      sub: 'X', token_type: 'Bearer', expires_in: 7200, access_token: 'access-x', refresh_token: 'refresh-x',
-    }));
+    request.mockImplementation(async () => Response.json(tokens));
     const cmd = {
       type: 'octane:p0', action: 'signIn', sessionId: initial?.sessionId,
       email: 'x@example.invalid', password: 'synthetic-password',
@@ -185,9 +181,7 @@ describe('CloudBase 后台命令', () => {
     const base = { type: 'octane:p0', sessionId: status?.sessionId, email: 'x@example.invalid' };
     request.mockResolvedValueOnce(Response.json({ verification_id: 'challenge' }))
       .mockResolvedValueOnce(Response.json({ verification_token: 'verification' }))
-      .mockResolvedValueOnce(Response.json({
-        sub: 'X', token_type: 'Bearer', expires_in: 7200, access_token: 'access-x', refresh_token: 'refresh-x',
-      }));
+      .mockResolvedValueOnce(Response.json(tokens));
 
     const sent = await handleCloudCommand({ ...base, action: 'signupCode' }, home);
     const confirm = { ...base, action: 'signUp', code: '123456', password: 'synthetic-password' };
@@ -200,21 +194,16 @@ describe('CloudBase 后台命令', () => {
     expect(request).toHaveBeenCalledTimes(3);
   });
 
-  it('找回验证码不能用于注册，重置后仍需登录', async () => {
+  it('未公布 HTTP 找回契约 → 旧页面也不能触发找回和重置请求', async () => {
     const status = await handleCloudCommand({ type: 'octane:p0', action: 'status' }, home);
     const base = { type: 'octane:p0', sessionId: status?.sessionId, email: 'x@example.invalid' };
-    request.mockResolvedValueOnce(Response.json({ verification_id: 'challenge' }))
-      .mockResolvedValueOnce(Response.json({ verification_token: 'verification' }))
-      .mockResolvedValueOnce(new Response(null, { status: 204 }));
 
-    await handleCloudCommand({ ...base, action: 'recoveryCode' }, home);
-    const fields = { ...base, code: '123456', password: 'synthetic-password' };
-    const denied = await handleCloudCommand({ ...fields, action: 'signUp' }, home);
-    const result = await handleCloudCommand({ ...fields, action: 'resetPassword' }, home);
+    const recovery = await handleCloudCommand({ ...base, action: 'recoveryCode' }, home);
+    const reset = await handleCloudCommand({ ...base, action: 'resetPassword', code: '123456', password: 'synthetic' }, home);
 
-    expect(denied).toEqual({ error: '请为当前邮箱重新获取验证码' });
-    expect(result).toMatchObject({ signedIn: false, reset: true });
-    expect(request.mock.calls[2]?.[0]).toContain('/auth/v1/reset');
+    expect(recovery).toBeUndefined();
+    expect(reset).toBeUndefined();
+    expect(request).not.toHaveBeenCalled();
   });
 
   it('鉴权失败只返回固定提示，不回显请求或服务端正文', async () => {
@@ -251,8 +240,12 @@ describe('CloudBase 后台命令', () => {
 
   it('兼容 Chrome 116，同步保留消息通道并仅回复被接管的请求', async () => {
     const reply = vi.fn();
-    expect(respondToCloudCommand({ type: 'other' }, home, reply)).toBeUndefined();
-    expect(respondToCloudCommand({ type: 'octane:p0', action: 'status' }, home, reply)).toBe(true);
+
+    const ignored = respondToCloudCommand({ type: 'other' }, home, reply);
+    const claimed = respondToCloudCommand({ type: 'octane:p0', action: 'status' }, home, reply);
+
+    expect(ignored).toBeUndefined();
+    expect(claimed).toBe(true);
     await vi.waitFor(() => expect(reply).toHaveBeenCalledTimes(1));
     expect(reply).toHaveBeenCalledWith({ sessionId: expect.any(String), signedIn: false });
   });
@@ -268,5 +261,78 @@ describe('CloudBase 后台命令', () => {
     expect(read).not.toHaveBeenCalled();
     expect(write).not.toHaveBeenCalled();
     expect(request).not.toHaveBeenCalled();
+  });
+
+  it.each(['session', 'local'] as const)('%s 存储写入失败 → 后续页面不能看到半次登录或续用刷新令牌', async area => {
+    await handleCloudCommand({ type: 'octane:p0', action: 'status' }, home);
+    const remove = vi.spyOn(chrome.storage.session, 'remove');
+    vi.spyOn(chrome.storage[area], 'set').mockRejectedValueOnce(new Error('配额不足'));
+
+    const result = await login();
+    const cleanedBeforeReopen = remove.mock.calls.length;
+    const state = await handleCloudCommand({ type: 'octane:p0', action: 'status' }, home);
+
+    expect(result).toMatchObject({ error: '无法完成操作，请重新打开设置' });
+    expect(state).toMatchObject({ signedIn: false });
+    expect(cleanedBeforeReopen).toBe(area === 'local' ? 1 : 0);
+    expect(request).toHaveBeenCalledTimes(1);
+  });
+
+  it('撤权退出时清理会话存储失败 → 下次检查补清旧凭据，旧代号失效且不联网', async () => {
+    const active = await login();
+    Object.assign(chrome.permissions, { contains: async () => false });
+    const remove = vi.spyOn(chrome.storage.session, 'remove').mockRejectedValueOnce(new Error('清理中断'));
+    const old = { type: 'octane:p0', action: 'signOut', sessionId: active?.sessionId };
+
+    const result = await handleCloudCommand(old, home);
+    const state = await handleCloudCommand({ type: 'octane:p0', action: 'status' }, home);
+    const replay = await handleCloudCommand(old, home);
+
+    expect(result).toMatchObject({ error: '无法完成操作，请重新打开设置' });
+    expect(state).toMatchObject({ signedIn: false });
+    expect(remove).toHaveBeenCalledTimes(2);
+    expect(replay).toMatchObject({ error: '会话已变化，请重新打开设置' });
+    expect(request).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ['撤销主机权限', async (): Promise<boolean> => false],
+    ['权限检查异常', async (): Promise<boolean> => { throw new Error('权限不可用'); }],
+  ] as const)('%s → 仍完成本机退出，旧会话不能刷新', async (_, contains) => {
+    const active = await login();
+    Object.assign(chrome.permissions, { contains });
+    const base = { type: 'octane:p0', sessionId: active?.sessionId };
+
+    const result = await handleCloudCommand({ ...base, action: 'signOut' }, home);
+    const revoked = await handleCloudCommand({ ...base, action: 'refresh' }, home);
+    const state = await handleCloudCommand({ type: 'octane:p0', action: 'status' }, home);
+
+    expect(result).toMatchObject({ signedIn: false, revoked: false });
+    expect(revoked).toMatchObject({ error: '会话已变化，请重新打开设置' });
+    expect(state).toMatchObject({ signedIn: false });
+    expect(request).toHaveBeenCalledTimes(1);
+  });
+
+  it('浏览器重启仅余刷新凭据 → 本地状态要求刷新，检查本身不联网', async () => {
+    const active = await login();
+    Object.assign(chrome.storage, { session: storage() });
+
+    const state = await handleCloudCommand({ type: 'octane:p0', action: 'status' }, home);
+
+    expect(state).toEqual({ signedIn: false, needsRefresh: true, sessionId: active?.sessionId });
+    expect(request).toHaveBeenCalledTimes(1);
+  });
+
+  it('访问凭据已过期 → 不显示在线登录，也不以过期凭据确认撤销', async () => {
+    const active = await login();
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 7_200_000);
+
+    const state = await handleCloudCommand({ type: 'octane:p0', action: 'status' }, home);
+    const result = await handleCloudCommand({ type: 'octane:p0', action: 'signOut', sessionId: active?.sessionId }, home);
+    clock.mockRestore();
+
+    expect(state).toEqual({ signedIn: false, needsRefresh: true, sessionId: active?.sessionId });
+    expect(result).toMatchObject({ signedIn: false, revoked: false });
+    expect(request).toHaveBeenCalledTimes(1);
   });
 });

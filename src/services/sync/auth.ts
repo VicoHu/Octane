@@ -54,7 +54,7 @@ export function createAuth({ envId, publishableKey }: AuthConfig, deviceId: stri
       if (body?.error === 'invalid_username_or_password') {
         throw new AuthError('请检查邮箱和密码后重试');
       }
-      if (response.status === 429) {
+      if (response.status === 429 || body?.error === 'rate_limit_exceeded') {
         const wait = Number(response.headers.get('Retry-After'));
         throw new AuthError(Number.isSafeInteger(wait) && wait > 0
           ? `请求过于频繁，请在 ${wait} 秒后重试`
@@ -62,7 +62,7 @@ export function createAuth({ envId, publishableKey }: AuthConfig, deviceId: stri
       }
       throw new AuthError('云端鉴权失败，请重试');
     }
-    if (path === 'reset' || path === 'user/signout') return;
+    if (path === 'user/signout') return;
     return response.json().catch(() => {
       throw new AuthError('鉴权响应无效，请重新登录');
     });
@@ -91,17 +91,12 @@ export function createAuth({ envId, publishableKey }: AuthConfig, deviceId: stri
   }
 
   return {
-    async sendCode(email: string, purpose: 'signup' | 'recovery') {
-      const body = await post('verification', purpose === 'recovery'
-        ? { email, target: 'USER', usage: 'recovery' }
-        : { email, target: 'ANY', usage: 'email' });
+    async sendCode(email: string) {
+      const body = await post('verification', { email, target: 'ANY' });
       return required(body?.verification_id);
     },
     async signUp(email: string, password: string, verificationId: string, code: string) {
       return session('signup', { email, password, verification_token: await verify(verificationId, code) });
-    },
-    async resetPassword(email: string, newPassword: string, verificationId: string, code: string) {
-      await post('reset', { email, new_password: newPassword, verification_token: await verify(verificationId, code) });
     },
     signIn(email: string, password: string) {
       return session('signin', { username: email, password });

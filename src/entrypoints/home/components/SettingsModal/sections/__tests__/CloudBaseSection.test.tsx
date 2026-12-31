@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { CloudBaseSection } from '../CloudBaseSection';
@@ -126,22 +126,16 @@ describe('CloudBase 实验设置', () => {
     expect(await screen.findByRole('status')).toHaveTextContent('已登录');
   });
 
-  it('找回密码重置后回到登录，不能默认开启同步', async () => {
+  it('公开 HTTP 找回契约未确认 → 提示限制，不向用户收集重置密码', async () => {
     const user = userEvent.setup();
     const send = installTestEnvironment();
     render(<CloudBaseSection />);
+
     await user.click(screen.getByRole('button', { name: '允许访问测试环境' }));
-    send.mockResolvedValueOnce({ codeSent: true })
-      .mockResolvedValueOnce({ signedIn: false, sessionId: 'current', reset: true });
-    await user.type(await screen.findByLabelText('测试邮箱'), 'x@example.invalid');
 
-    await user.click(screen.getByRole('button', { name: '发送找回验证码' }));
-    await user.type(await screen.findByLabelText('邮箱验证码'), '123456');
-    await user.type(screen.getByLabelText('新账号密码'), 'synthetic');
-    await user.click(screen.getByRole('button', { name: '重置密码' }));
-
-    expect(send.mock.calls.map(([message]) => message.action)).toEqual(['status', 'recoveryCode', 'resetPassword']);
-    expect(await screen.findByRole('status')).toHaveTextContent('密码已重置，请重新登录');
+    expect(await screen.findByText('实验包暂不支持找回密码')).toBeVisible();
+    expect(screen.queryByRole('button', { name: '发送找回验证码' })).not.toBeInTheDocument();
+    expect(send).toHaveBeenCalledTimes(1);
   });
 
   it('本机演练不要求云权限，测试环境域名由打包配置限定', () => {
@@ -186,5 +180,88 @@ describe('CloudBase 实验设置', () => {
     expect(screen.getByRole('status')).toHaveTextContent('本机已退出，服务端撤销未确认');
     expect(request).not.toHaveBeenCalled();
     expect(screen.queryByLabelText('账号密码')).not.toBeInTheDocument();
+  });
+
+  it('更改测试邮箱 → 不沿用原账号密码', async () => {
+    const user = userEvent.setup();
+    installTestEnvironment();
+    render(<CloudBaseSection />);
+    await user.click(screen.getByRole('button', { name: '允许访问测试环境' }));
+    await user.type(await screen.findByLabelText('测试邮箱'), 'x@example.invalid');
+    await user.type(screen.getByLabelText('账号密码'), 'synthetic');
+
+    await user.clear(screen.getByLabelText('测试邮箱'));
+
+    expect(screen.getByLabelText('账号密码')).toHaveValue('');
+  });
+
+  it('仅保留刷新凭据 → 提示刷新并可直接退出，不显示密码表单', async () => {
+    const user = userEvent.setup();
+    const send = installTestEnvironment();
+    send.mockResolvedValueOnce({ signedIn: false, needsRefresh: true, sessionId: 'expired' });
+    render(<CloudBaseSection />);
+
+    await user.click(screen.getByRole('button', { name: '查看本机登录状态' }));
+
+    await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('登录状态待刷新'));
+    expect(screen.getByRole('button', { name: '退出本机' })).toBeEnabled();
+    expect(screen.queryByLabelText('账号密码')).not.toBeInTheDocument();
+  });
+
+  it('另一个首页退出 → 旧表单立即清除邮箱、验证码和密码', async () => {
+    const user = userEvent.setup();
+    const send = installTestEnvironment();
+    render(<><section aria-label="旧首页"><CloudBaseSection /></section><section aria-label="新首页"><CloudBaseSection /></section></>);
+    const old = within(screen.getByRole('region', { name: '旧首页' }));
+    const current = within(screen.getByRole('region', { name: '新首页' }));
+    await user.click(old.getByRole('button', { name: '允许访问测试环境' }));
+    await user.type(await old.findByLabelText('测试邮箱'), 'x@example.invalid');
+    send.mockResolvedValueOnce({ codeSent: true });
+    await user.click(old.getByRole('button', { name: '发送注册验证码' }));
+    await user.type(await old.findByLabelText('邮箱验证码'), '123456');
+    await user.type(await old.findByLabelText('账号密码'), 'synthetic');
+
+    send.mockResolvedValueOnce({ sessionId: 'active', signedIn: true });
+    await user.click(current.getByRole('button', { name: '查看本机登录状态' }));
+    await user.click(await current.findByRole('button', { name: '退出本机' }));
+
+    await waitFor(() => expect(old.queryByLabelText('测试邮箱')).not.toBeInTheDocument());
+    expect(old.queryByLabelText('邮箱验证码')).not.toBeInTheDocument();
+    expect(old.queryByLabelText('账号密码')).not.toBeInTheDocument();
+  });
+
+  it('切到邮箱取码 → 旧表单清空', async () => {
+    const user = userEvent.setup();
+    const send = installTestEnvironment();
+    render(<CloudBaseSection />);
+    await user.click(screen.getByRole('button', { name: '允许访问测试环境' }));
+    await user.type(await screen.findByLabelText('测试邮箱'), 'x@example.invalid');
+    send.mockResolvedValueOnce({ codeSent: true });
+    await user.click(screen.getByRole('button', { name: '发送注册验证码' }));
+    await user.type(await screen.findByLabelText('邮箱验证码'), '123456');
+    await user.type(screen.getByLabelText('账号密码'), 'synthetic');
+
+    act(() => { document.dispatchEvent(new Event('visibilitychange')); });
+
+    expect(screen.queryByLabelText('测试邮箱')).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('账号密码')).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('邮箱验证码')).not.toBeInTheDocument();
+  });
+
+  it('返回后已有验证码 → 重新确认权限即可注册，不重复发送验证码', async () => {
+    const user = userEvent.setup();
+    const send = installTestEnvironment();
+    render(<CloudBaseSection />);
+    await user.click(screen.getByRole('button', { name: '允许访问测试环境' }));
+    await user.type(await screen.findByLabelText('测试邮箱'), 'x@example.invalid');
+    send.mockResolvedValueOnce({ signedIn: true, sessionId: 'x' });
+
+    await user.click(screen.getByRole('button', { name: '已有注册验证码' }));
+    await user.type(await screen.findByLabelText('邮箱验证码'), '123456');
+    await user.type(screen.getByLabelText('账号密码'), 'synthetic');
+    await user.click(screen.getByRole('button', { name: '注册并登录' }));
+
+    await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('已登录'));
+    expect(send.mock.calls.map(([message]) => message.action)).toEqual(['status', 'signUp']);
   });
 });

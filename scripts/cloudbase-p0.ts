@@ -1,3 +1,5 @@
+import { authOrigin } from '../src/services/sync/auth.ts';
+
 // 防止把错误类型的密钥打进扩展。令牌真实性与有效性由云端网关验证。
 function isPublishableKey(key: string, id: string): boolean {
   const [, header, payload] = /^([\w-]+)\.([\w-]+)\.[\w-]+$/.exec(key) ?? [];
@@ -15,16 +17,20 @@ function isPublishableKey(key: string, id: string): boolean {
 
 export function cloudbaseP0Config(env: Record<string, string | undefined>) {
   const { OCTANE_P0_ENV: id, OCTANE_P0_KEY: key } = env;
+  let origin = 'https://octane-p0.invalid';
   if (id !== undefined || key !== undefined) {
-    if (!id || !key || !/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(id) || !isPublishableKey(key, id)) {
-      throw new Error('CloudBase P0 公开配置无效');
+    const invalid = new Error('CloudBase P0 公开配置无效');
+    if (!id || !key || !isPublishableKey(key, id)) throw invalid;
+    try {
+      origin = authOrigin(id);
+    } catch {
+      throw invalid;
     }
   }
-  const host = id ? `${id}.api.tcloudbasegateway.com` : 'octane-p0.invalid';
   return {
     mode: 'production',
     outDir: '.output/cloudbase-p0',
-    manifest: { optional_host_permissions: [`https://${host}/*`] },
+    manifest: { optional_host_permissions: [`${origin}/*`] },
     vite: () => ({
       define: {
         'import.meta.env.OCTANE_P0': '"1"',

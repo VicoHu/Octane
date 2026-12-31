@@ -7,8 +7,6 @@ const fields = {
   refresh: { sessionId: 36 },
   signIn: { sessionId: 36, email: 254, password: 1024 },
   signupCode: { sessionId: 36, email: 254 },
-  recoveryCode: { sessionId: 36, email: 254 },
-  resetPassword: { sessionId: 36, email: 254, password: 1024, code: 16 },
   signUp: { sessionId: 36, email: 254, password: 1024, code: 16 },
 } as const;
 export type CloudCommand = {
@@ -46,21 +44,29 @@ async function execute(command: CloudCommand) {
     state = { deviceId: crypto.randomUUID(), sessionId: crypto.randomUUID() };
     await local.set({ [key]: state });
   }
+  let previous = (await session.get(key))[key] as {
+    sessionId: string; accessToken?: string; expiresAt?: number; email?: string; verificationId?: string;
+  } | undefined;
+  if (previous && (previous.sessionId !== state.sessionId ||
+    (previous.accessToken && (previous.expiresAt ?? 0) <= Date.now()))) {
+    await session.remove(key);
+    previous = undefined;
+  }
+  if (command.action === 'status' && state.sub && !previous?.accessToken) {
+    return { signedIn: false, needsRefresh: true, sessionId: state.sessionId };
+  }
   if (command.action !== 'status') {
     const needsLogin = command.action === 'refresh' || command.action === 'signOut';
     if (needsLogin !== !!state.sub || command.sessionId !== state.sessionId) return { error: '会话已变化，请重新打开设置' };
     const envId = origin && new URL(origin).hostname.split('.')[0];
     const publishableKey = import.meta.env.OCTANE_P0_KEY;
-    const previous = (await session.get(key))[key] as {
-      sessionId: string; accessToken?: string; email?: string; verificationId?: string; purpose?: string;
-    } | undefined;
     if (command.action === 'signOut') {
       state = { deviceId: state.deviceId, sessionId: crypto.randomUUID() };
       await local.set({ [key]: state });
       await session.remove(key);
     }
     if (!publishableKey || !envId || origin !== authOrigin(envId) + '/*' ||
-      !await chrome.permissions.contains({ origins: [origin] })) {
+      !await chrome.permissions.contains({ origins: [origin] }).catch(() => false)) {
       if (command.action === 'signOut') return { signedIn: false, sessionId: state.sessionId, revoked: false };
       return { error: '请重新授权测试环境' };
     }
@@ -70,23 +76,17 @@ async function execute(command: CloudCommand) {
         await auth.signOut(previous.accessToken).then(() => true, () => false);
       return { signedIn: false, sessionId: state.sessionId, revoked };
     }
+    const started = Date.now();
     let result;
-    if (command.action === 'signupCode' || command.action === 'recoveryCode') {
-      const purpose = command.action === 'signupCode' ? 'signup' : 'recovery';
-      const verificationId = await auth.sendCode(command.email, purpose);
-      await session.set({ [key]: { verificationId, purpose, email: command.email, sessionId: state.sessionId } });
+    if (command.action === 'signupCode') {
+      const verificationId = await auth.sendCode(command.email);
+      await session.set({ [key]: { verificationId, email: command.email, sessionId: state.sessionId } });
       return { codeSent: true };
     }
-    if (command.action === 'signUp' || command.action === 'resetPassword') {
-      const purpose = command.action === 'signUp' ? 'signup' : 'recovery';
+    if (command.action === 'signUp') {
       if (previous?.sessionId !== command.sessionId || !previous.verificationId ||
-        previous.email !== command.email || previous.purpose !== purpose) {
+        previous.email !== command.email) {
         return { error: '请为当前邮箱重新获取验证码' };
-      }
-      if (command.action === 'resetPassword') {
-        await auth.resetPassword(command.email, command.password, previous.verificationId, command.code);
-        await session.remove(key);
-        return { signedIn: false, sessionId: state.sessionId, reset: true };
       }
       result = await auth.signUp(command.email, command.password, previous.verificationId, command.code);
     } else if (command.action === 'refresh') {
@@ -101,8 +101,14 @@ async function execute(command: CloudCommand) {
     }
     const { accessToken, refreshToken, sub } = result;
     state = { ...state, sub, refreshToken, sessionId: crypto.randomUUID() };
-    await local.set({ [key]: state });
-    await session.set({ [key]: { sessionId: state.sessionId, accessToken } });
+    // 仅本地代号提交后才承认新会话，暂存凭据不可单独使用。
+    await session.set({ [key]: { sessionId: state.sessionId, accessToken, expiresAt: started + result.expiresIn * 1000 } });
+    try {
+      await local.set({ [key]: state });
+    } catch (error) {
+      await session.remove(key);
+      throw error;
+    }
   }
   return { sessionId: state.sessionId, signedIn: !!state.sub };
 }

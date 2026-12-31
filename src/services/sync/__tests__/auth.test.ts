@@ -109,21 +109,11 @@ describe('云端鉴权 HTTP 适配器', () => {
   it('申请注册验证码 → 仅请求邮箱验证码，返回验证标识', async () => {
     http.mockResolvedValue(Response.json({ verification_id: 'v1', expires_in: 600, is_user: false }));
 
-    const id = await createAuth(config, 'device-a').sendCode(email, 'signup');
+    const id = await createAuth(config, 'device-a').sendCode(email);
 
     expect(id).toBe('v1');
     expect(http).toHaveBeenCalledWith(`${origin}/verification`, expect.objectContaining({
-      body: JSON.stringify({ email, target: 'ANY', usage: 'email' }),
-    }));
-  });
-
-  it('找回密码 → 只向已注册邮箱请求重置验证码', async () => {
-    http.mockResolvedValue(Response.json({ verification_id: 'v2', expires_in: 600, is_user: true }));
-
-    await createAuth(config, 'device-a').sendCode(email, 'recovery');
-
-    expect(http).toHaveBeenCalledWith(`${origin}/verification`, expect.objectContaining({
-      body: JSON.stringify({ email, target: 'USER', usage: 'recovery' }),
+      body: JSON.stringify({ email, target: 'ANY' }),
     }));
   });
 
@@ -142,18 +132,6 @@ describe('云端鉴权 HTTP 适配器', () => {
     expect(result.sub).toBe('9876543210123456789');
   });
 
-  it('验证通过后找回密码 → 只向重置接口提交新密码与一次性凭据', async () => {
-    http.mockResolvedValueOnce(Response.json({ verification_token: 'proof', expires_in: 600 }))
-      .mockResolvedValueOnce(new Response());
-
-    await createAuth(config, 'device-a').resetPassword(email, '新密码', 'v2', '111111');
-
-    expect(http).toHaveBeenNthCalledWith(2, `${origin}/reset`, expect.objectContaining({
-      body: JSON.stringify({ email, new_password: '新密码', verification_token: 'proof' }),
-    }));
-    expect(http).toHaveBeenCalledTimes(2);
-  });
-
   it('验证码错误 → 提示重新申请且不提交密码', async () => {
     http.mockResolvedValue(Response.json({ error: 'invalid_verification_code' }, { status: 400 }));
 
@@ -166,14 +144,14 @@ describe('云端鉴权 HTTP 适配器', () => {
   it('要求图片验证 → 阻止发送并提示需要官方验证', async () => {
     http.mockResolvedValue(Response.json({ error: 'captcha_required' }, { status: 400 }));
 
-    await expect(createAuth(config, 'device-a').sendCode(email, 'signup'))
+    await expect(createAuth(config, 'device-a').sendCode(email))
       .rejects.toThrow('需要完成官方图片验证，本实验暂不支持');
   });
 
   it('操作被限流 → 展示服务端要求的等待秒数', async () => {
     http.mockResolvedValue(new Response(null, { status: 429, headers: { 'Retry-After': '60' } }));
 
-    await expect(createAuth(config, 'device-a').sendCode(email, 'signup'))
+    await expect(createAuth(config, 'device-a').sendCode(email))
       .rejects.toThrow('请求过于频繁，请在 60 秒后重试');
   });
 
@@ -188,7 +166,7 @@ describe('云端鉴权 HTTP 适配器', () => {
     const offline = { envId: 'offline', publishableKey: '' };
     http.mockResolvedValue(Response.json({ verification_id: 'v3', expires_in: 600 }));
 
-    await expect(createAuth(offline, 'device-a').sendCode(email, 'signup'))
+    await expect(createAuth(offline, 'device-a').sendCode(email))
       .rejects.toThrow('未配置云端鉴权');
     expect(http).not.toHaveBeenCalled();
   });
@@ -226,5 +204,13 @@ describe('云端鉴权 HTTP 适配器', () => {
     const result = await createAuth(config, 'device-a').refresh('old-refresh');
 
     expect(result.accessToken).toBe('synthetic-access');
+  });
+
+  it('验证码服务只返回限流错误码 → 不回显响应内容，也提示稍后重试', async () => {
+    http.mockResolvedValue(Response.json({ error: 'rate_limit_exceeded', error_code: 4029 }, { status: 400 }));
+
+    const pending = createAuth(config, 'device-a').sendCode(email);
+
+    await expect(pending).rejects.toThrow('请求过于频繁，请稍后重试');
   });
 });
