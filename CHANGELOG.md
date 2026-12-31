@@ -4,6 +4,12 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/).
 
+## [Unreleased] - 待确定
+
+### Internal
+
+- **账号与跨设备云同步 P0 设计（#111）** —— 补充技术规格、PoC 验证计划和分阶段任务清单，明确首次授权、智能合并、账号隔离与恢复的验收条件。本次仅更新设计文档。
+
 ## [0.3.2.0] - 2026-12-13
 
 ### Added
