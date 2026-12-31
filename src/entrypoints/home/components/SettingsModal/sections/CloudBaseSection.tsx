@@ -1,0 +1,99 @@
+import { useState } from 'react';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import type { CloudCommand } from '@/entrypoints/background/cloudBase';
+import { VaultLab } from './VaultLab';
+
+export function CloudBaseSection() {
+  const origins = chrome.runtime.getManifest().optional_host_permissions;
+  const offline = origins?.[0] === 'https://octane-p0.invalid/*';
+  const [message, setMessage] = useState(offline ? '仅在本机使用' : '尚未检查本机登录状态');
+  const [state, setState] = useState<{ sessionId: string; signedIn: boolean }>();
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [code, setCode] = useState('');
+  const [flow, setFlow] = useState<'signIn' | 'signUp' | 'resetPassword'>('signIn');
+  const needsCode = flow !== 'signIn';
+
+  async function send(command: CloudCommand, localOnly = false) {
+    const { action } = command;
+    setBusy(true);
+    setPassword('');
+    setCode('');
+    try {
+      const reply = await chrome.runtime.sendMessage({ type: 'octane:p0', ...command });
+      if (reply.error) {
+        if (state?.signedIn) setState(undefined);
+        return setMessage(reply.error);
+      }
+      if (localOnly && !reply.signedIn) return setMessage('本机未登录');
+      if (reply.codeSent) {
+        setFlow(action === 'signupCode' ? 'signUp' : 'resetPassword');
+        return setMessage('已发送验证码，请检查测试邮箱');
+      }
+      setFlow('signIn');
+      setState(action === 'signOut' ? undefined : reply);
+      if (reply.reset) return setMessage('密码已重置，请重新登录');
+      if (reply.signedIn) setEmail('');
+      if (action === 'signOut') return setMessage(reply.revoked ? '已退出当前会话' : '本机已退出，服务端撤销未确认');
+      if (action === 'refresh') return setMessage('会话已刷新，尚未启用同步');
+      setMessage(reply.signedIn ? '已登录，尚未启用同步' : '请使用测试账号登录');
+    } catch {
+      setMessage('未收到后台确认，请重新打开设置');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function requestAccess() {
+    const granted = origins && await chrome.permissions.request({ origins }).catch(() => false);
+    if (!granted) return setMessage('未授权，可继续在本机使用');
+    if (offline) return setMessage('离线包未连接云环境');
+    await send({ action: 'status' });
+  }
+
+  return (
+    <div className="flex flex-col items-start gap-3">
+      <p>本页仅供合成账号验证。腾讯云 CloudBase 使用邮箱鉴权，登录后默认不启用同步。</p>
+      <p className="text-sm text-muted-foreground">{offline ? '离线权限演练' : '测试环境'} · {origins?.[0]}</p>
+      {!state && <div className="flex flex-wrap gap-2">
+        <Button disabled={busy} onClick={requestAccess}>允许访问测试环境</Button>
+        {!offline && <Button disabled={busy} variant="ghost" onClick={() => send({ action: 'status' }, true)}>查看本机登录状态</Button>}
+      </div>}
+      {state?.signedIn && <div className="flex gap-2">
+        <Button disabled={busy} onClick={() => send({ action: 'refresh', sessionId: state.sessionId })}>刷新会话</Button>
+        <Button variant="ghost" disabled={busy} onClick={() => send({ action: 'signOut', sessionId: state.sessionId })}>退出本机</Button>
+      </div>}
+      {state && !state.signedIn && <>
+        <Label htmlFor="p0-email">测试邮箱</Label>
+        <Input id="p0-email" type="email" autoComplete="off" disabled={busy} value={email} onChange={e => {
+          setEmail(e.target.value);
+          setFlow('signIn');
+          setCode('');
+        }} />
+        <div className="flex flex-wrap gap-2">
+          <Button variant="ghost" disabled={busy || !email}
+            onClick={() => send({ action: 'signupCode', sessionId: state.sessionId, email })}>发送注册验证码</Button>
+          <Button variant="ghost" disabled={busy || !email}
+            onClick={() => send({ action: 'recoveryCode', sessionId: state.sessionId, email })}>发送找回验证码</Button>
+        </div>
+        {needsCode && <>
+          <Label htmlFor="p0-code">邮箱验证码</Label>
+          <Input disabled={busy} id="p0-code" value={code} maxLength={16} onChange={e => setCode(e.target.value)} />
+        </>}
+        <Label htmlFor="p0-password">{flow === 'resetPassword' ? '新账号密码' : '账号密码'}</Label>
+        <Input disabled={busy} id="p0-password" type="password" value={password} onChange={e => setPassword(e.target.value)} />
+        <Button disabled={busy || !email || !password || (needsCode && !code)}
+          onClick={() => send(flow === 'signIn'
+            ? { action: flow, sessionId: state.sessionId, email, password }
+            : { action: flow, sessionId: state.sessionId, email, password, code })}>
+          {{ signIn: '登录', signUp: '注册并登录', resetPassword: '重置密码' }[flow]}
+        </Button>
+      </>}
+      <p role="status">{message}</p>
+      {offline && <VaultLab />}
+    </div>
+  );
+}

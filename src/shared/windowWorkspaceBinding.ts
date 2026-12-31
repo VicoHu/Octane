@@ -15,6 +15,7 @@ function key(windowId: number): string {
 }
 
 interface ChromeStorageLocal {
+  getKeys?: () => Promise<string[]>;
   get: (keys: string | string[] | null) => Promise<Record<string, unknown>>;
   set: (data: Record<string, unknown>) => Promise<void>;
   remove: (keys: string | string[]) => Promise<void>;
@@ -60,14 +61,17 @@ export async function clearWorkspaceBinding(windowId: number): Promise<void> {
 }
 
 /**
- * 列出所有窗口绑定（扫全量 storage.local.get(null)；delete 深化 rebind 用）。
+ * 列出所有窗口绑定。只读取绑定值，避免页面收到无关的后台会话凭据。
  * 返回 Map<windowId, workspaceId>。删 ws X 时须扫所有绑定把 =X 的窗口 rebind 到 fallback。
  */
 export async function listAllBindings(): Promise<Map<number, string>> {
   const local = getLocal();
   const all = new Map<number, string>();
   if (!local) return all;
-  const entries = await local.get(null); // null = 全量
+  const keys = local.getKeys
+    ? (await local.getKeys()).filter(k => k.startsWith(WINDOW_BINDING_PREFIX))
+    : (await chrome.windows.getAll()).flatMap(win => win.id == null ? [] : [key(win.id)]);
+  const entries = await local.get(keys);
   for (const [k, v] of Object.entries(entries)) {
     if (k.startsWith(WINDOW_BINDING_PREFIX)) {
       const winId = Number(k.slice(WINDOW_BINDING_PREFIX.length));
