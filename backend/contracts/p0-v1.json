@@ -1,0 +1,53 @@
+{
+  "protocolVersion": 1,
+  "seed": 111,
+  "config": { "configVersion": 1, "uploadDebounceMs": 500, "focusThrottleMs": 1000 },
+  "limits": {
+    "maxWaitMs": 2000,
+    "retentionDays": 90,
+    "actions": 100,
+    "groupBytes": 131072,
+    "pageRecords": 200,
+    "pageBytes": 262144
+  },
+  "examples": {
+    "sync_preview_v1": {
+      "protocolVersion": 1,
+      "scopes": ["B"]
+    },
+    "sync_bind_v1": {
+      "protocolVersion": 1,
+      "confirmationId": "intent-111",
+      "choice": "merge",
+      "scopes": ["B"],
+      "previewProof": "synthetic-preview"
+    },
+    "sync_push_v1": {
+      "protocolVersion": 1,
+      "bindingId": "binding-a",
+      "generation": "generation-1",
+      "scopeVersion": "1",
+      "windowId": "window-1",
+      "opId": "op-111",
+      "containers": [
+        { "kind": "workspaces", "baseRev": "0" },
+        { "kind": "categories", "parentId": "w1", "baseRev": "0" },
+        { "kind": "bookmarks", "parentId": "c1", "baseRev": "0" }
+      ],
+      "actions": [
+        { "kind": "workspace", "id": "w1", "baseRev": "0", "name": "工作区一", "order": 0 },
+        { "kind": "category", "workspaceId": "w1", "id": "c1", "baseRev": "0", "name": "分类一", "order": 0 },
+        { "kind": "bookmark", "workspaceId": "w1", "categoryId": "c1", "id": "b1", "baseRev": "0", "name": "合成书签", "url": "https://example.invalid/111", "order": 0 }
+      ]
+    },
+    "sync_pull_v1": {
+      "protocolVersion": 1,
+      "bindingId": "binding-b",
+      "generation": "generation-1",
+      "scopeVersion": "1",
+      "cursor": "0",
+      "until": "2",
+      "limit": 10
+    }
+  }
+}
