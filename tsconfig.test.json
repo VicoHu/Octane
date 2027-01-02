@@ -6,5 +6,13 @@
     "noUnusedParameters": false,
     "types": ["vitest/globals", "chrome", "node"]
   },
-  "include": ["src/types/globals.d.ts", ".wxt/wxt.d.ts", "src/**/*.test.ts", "src/**/*.test.tsx", "tests", "scripts/__tests__/*.test.ts"]
+  "include": [
+    "src/types/globals.d.ts",
+    ".wxt/wxt.d.ts",
+    "src/**/*.test.ts",
+    "src/**/*.test.tsx",
+    "tests",
+    "scripts/__tests__/*.test.ts",
+    "backend/cloudbase/**/__tests__/*.test.ts"
+  ]
 }

@@ -1,5 +1,7 @@
 # #111 · Chrome 扩展直连 CloudBase 的可行性与备选方案
 
+> 2027-01-02 更新见[轻量 BFF 分段验证](issue-111-cloudbase-bff-probe.md)。独立路由的来源对照已完成，且已回收。下文保留 1 月 1 日的直连证据和当时的方案、预算假设。
+
 2027-01-01（UTC+8） · [PRD](https://github.com/VicoHu/Octane/issues/111) · [规格 §5–6](../superpowers/specs/2026-12-31-cloudbase-sync-spec.md) · [验证计划 V01、V02、V05、V11](../superpowers/plans/2026-12-31-cloudbase-sync-poc.md) · [前轮报告](../superpowers/plans/2026-12-31-cloudbase-sync-run.md) · 开发基线 `41fab59`
 
 **阶段判断为 No-Go。** 当前 Auth v3 与 PostgreSQL 环境中，未找到官方明确支持、又能在现有安全边界内完成登录、刷新及 RPC 的 Chrome MV3 直连方式。同一测试环境、账号、SDK 和浏览器下，网页能完整登录，扩展后台首个请求就被拒。建议先让供应商确认正式支持范围。如果必须增加受控入口，先验证入口本身和官方一次性授权交换，两项都通过才值得继续。下文是待审方案，未部署后端、修改网关或进入 P1。

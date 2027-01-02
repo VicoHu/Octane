@@ -2,7 +2,7 @@
 
 [PRD #111](https://github.com/VicoHu/Octane/issues/111) · [P0 技术规格](../specs/2026-12-31-cloudbase-sync-spec.md) · [PoC 验证计划](./2026-12-31-cloudbase-sync-poc.md)
 
-**状态**　2026-12-31，设计评审稿。已交付的是规格、实验计划和任务拆分。所有下列实验、开发、发布任务均未开始。编号供跟进引用，不代表已创建 GitHub Issue 或已授权开通资源。
+**状态 · 2027-01-02**　D04、D05 在[轻量 BFF 分段验证](../../research/issue-111-cloudbase-bff-probe.md)后仍受阻。D06 仅完成[离线实验](2026-12-31-cloudbase-sync-run.md)，D07–D12 未验收，D13 为阶段性 No-Go。先解决一次性交接、邮箱可信证据和撤销隔离，再按下表复测，P1 暂停。
 
 ## 1. 如何排期
 
