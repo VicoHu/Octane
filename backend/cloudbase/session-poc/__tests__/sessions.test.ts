@@ -198,4 +198,16 @@ describe('隔离合成通道 — 用户会话与设备撤销', () => {
 
     await expect(read).rejects.toThrow('已撤销');
   });
+
+  it.each(['check', 'rpc', 'logout'] as const)('退出时 %s 失败 → 报告失败且本机服务不再接受旧会话', async step => {
+    const { api, service, id } = await confirmed();
+    api[step].mockRejectedValueOnce(new Error('未能完成远程退出'));
+
+    await expect(service.run(id, device, 'revoke')).rejects.toThrow('未能完成远程退出');
+
+    expect(api.logout).toHaveBeenCalledTimes(1);
+    expect(api.rpc.mock.calls.map(args => args[3])).toEqual(step === 'check' ? [] : ['revoke']);
+    await expect(service.run(id, device, 'read')).rejects.toThrow('未授权');
+    await expect(service.run(id, device, 'write')).rejects.toThrow('未授权');
+  });
 });

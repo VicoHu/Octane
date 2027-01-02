@@ -77,9 +77,17 @@ async function execute(action) {
   if (['read', 'write'].includes(action) && stored.octaneP0Confirmed !== true) {
     return { ok: false, status: 403 };
   }
-  if (action === 'revoke') await local.remove(['octaneP0Session', 'octaneP0Confirmed']);
+  const clearSession = () => local.remove(['octaneP0Session', 'octaneP0Confirmed']);
+  if (action === 'revoke') await clearSession();
   const body = action === 'write' ? { deviceId, value: sample } : { deviceId };
-  const result = await post(action, body, session);
+  let result;
+  try {
+    result = await post(action, body, session);
+  } catch (error) {
+    if (action !== 'refresh') throw error;
+    await clearSession();
+    return { ok: false, status: typeof error === 'number' ? error : 0, reauthenticate: true };
+  }
   if (action === 'confirm') await local.set({ octaneP0Confirmed: true });
   if (action !== 'read') return { ok: true };
   if (result.value !== null && result.value !== sample) return { ok: false, status: 0 };
@@ -95,9 +103,10 @@ globalThis.octaneTrial = action => {
     ok: false,
     status: typeof error === 'number' ? error : 0,
   }));
-  refreshing = action === 'refresh' ? pending : undefined;
-  if (refreshing) {
-    const current = refreshing;
+  if (action === 'login' || action === 'revoke') refreshing = undefined;
+  if (action === 'refresh') {
+    const current = pending;
+    refreshing = current;
     current.then(() => { if (refreshing === current) refreshing = undefined; });
   }
   return pending;
