@@ -3,6 +3,12 @@ import { once } from 'node:events';
 import { createServer, request, type IncomingMessage } from 'node:http';
 import { text } from 'node:stream/consumers';
 import { describe, expect, it, onTestFinished, vi } from 'vitest';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { randomBytes } from 'node:crypto';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { StateStore } from '../../bff/store.mts';
+import { devices } from '../../bff/devices.mts';
 import { trialServer } from '../server.mts';
 
 const extension = 'chrome-extension://abcdefghijklmnopabcdefghijklmnop';
@@ -14,14 +20,30 @@ const start = {
   challenge: 'VtX6czP210fbQsI5QH5dpMMvTHnzXQkrE0_TWkAtnFw',
 };
 
-async function setup() {
+async function setup(persistent = false) {
   const upstream = {
     check: vi.fn().mockResolvedValue('合成甲'),
     rotate: vi.fn().mockResolvedValue({ access: '新访问', refresh: '新刷新', sdkDevice: '网页设备' }),
     logout: vi.fn().mockResolvedValue(undefined), rpc: vi.fn(),
   };
   const provision = vi.fn().mockResolvedValue(Date.now() + 60_000);
-  const server = trialServer({}, extension, 'https://example.invalid', '', { ...upstream, enroll: provision });
+  function durable() {
+    const dir = mkdtempSync(join(tmpdir(), 'octane-http-'));
+    const store = new StateStore(join(dir, 'db'), randomBytes(32), extension);
+    onTestFinished(() => {
+      store.close();
+      rmSync(dir, { recursive: true, force: true });
+    });
+    const sessions = devices(store, {
+      ...upstream,
+      identity: vi.fn().mockResolvedValue({ sub: '合成甲', email: 'a@example.invalid' }),
+      challenge: vi.fn().mockResolvedValue({ id: '服务端保管', seconds: 600 }),
+      verify: vi.fn().mockResolvedValue(undefined),
+    });
+    return { store, sessions };
+  }
+  const server = trialServer({}, extension, 'https://example.invalid', '',
+    persistent ? durable() : { ...upstream, enroll: provision });
   // 只在临时回环端口接入真实请求处理器，TLS 由浏览器实测覆盖。
   const loop = createServer((req, res) => server.emit('request', req, res)).listen(0, '127.0.0.1');
   onTestFinished(async () => { await loop[Symbol.asyncDispose](); });
@@ -72,6 +94,28 @@ async function setup() {
 }
 
 describe('首方登录 — 请求边界', () => {
+  it('受控入口验码与授权分开 → HTTP 仅接受设备会话和验证码，禁止传入身份与上游交易号', async () => {
+    const { post, activate, upstream } = await setup(true);
+    const session = await activate();
+    const request = (path: string, data = {}) => post(path, extension, { deviceId: start.deviceId, ...data }, '', session);
+    expect((await request('/challenge', { email: 'b@example.invalid' })).status).toBe(403);
+    expect((await request('/confirm')).status).toBe(403);
+
+    const challenge = await request('/challenge');
+    expect(JSON.parse(challenge.body)).toEqual({ seconds: 600 });
+    const code = '1'.repeat(6);
+    expect((await request('/verify', { code, verification_id: '其他交易' })).status).toBe(403);
+    expect((await request('/verify', { code })).status).toBe(200);
+    expect((await request('/write', { value: 'https://example.invalid/octane-p0' })).status).toBe(403);
+    expect(upstream.rpc).not.toHaveBeenCalled();
+
+    upstream.rpc.mockResolvedValue({ ok: true });
+    expect((await request('/confirm')).status).toBe(200);
+    expect((await request('/write', { value: 'https://example.invalid/octane-p0' })).status).toBe(200);
+    expect((await request('/revoke')).status).toBe(200);
+    expect((await request('/read')).status).toBe(401);
+  });
+
   it('首方页面冒用扩展发起登录 → 拒绝交易', async () => {
     const { post } = await setup();
 

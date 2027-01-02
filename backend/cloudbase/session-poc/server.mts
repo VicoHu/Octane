@@ -2,6 +2,8 @@ import { randomBytes } from 'node:crypto';
 import { createServer, type ServerOptions } from 'node:https';
 import { readFileSync } from 'node:fs';
 import { createExchange } from './exchange.mts';
+import type { StateStore } from '../bff/store.mts';
+import { SessionBusy, type devices } from '../bff/devices.mts';
 import { createSessions, MissingSession, type SessionApi } from './sessions.mts';
 
 const home = 'https://localhost:8080';
@@ -9,12 +11,11 @@ const actions = ['read', 'write', 'refresh', 'confirm', 'revoke'] as const;
 
 // 仅运行在本机回环接口。服务端没有数据库管理权限。
 export function trialServer(tls: ServerOptions, origin: string, gateway: string, script: string,
-  api: SessionApi) {
+  api: SessionApi | { store: StateStore; sessions: ReturnType<typeof devices> }) {
   const redirect = 'https://' + origin.slice('chrome-extension://'.length) + '.chromiumapp.org/octane';
-  const exchange = createExchange(origin, redirect);
-  const sessions = createSessions(api);
+  const exchange = createExchange(origin, redirect, Date.now, 'store' in api ? api.store : undefined);
+  const sessions = 'sessions' in api ? api.sessions : createSessions(api);
   const page = readFileSync(new URL('./login.html', import.meta.url));
-  const pending = new Map<string, { device: string; cookie?: string }>();
 
   return createServer(tls, async (req, res) => {
     res.setHeader('cache-control', 'no-store');
@@ -49,24 +50,19 @@ export function trialServer(tls: ServerOptions, origin: string, gateway: string,
       if (req.url === '/start') {
         fields('state', 'challenge', 'deviceId', 'redirectUri');
         const tx = exchange.start(caller, data);
-        pending.set(tx, { device: data.deviceId });
-        setTimeout(() => pending.delete(tx), 120_000).unref();
         reply({ tx });
       } else if (req.url === '/prepare') {
         fields('tx');
-        const tx = pending.get(data.tx);
-        if (!tx || tx.cookie) throw new Error();
-        tx.cookie = '__Host-octane=' + randomBytes(32).toString('base64url');
-        res.setHeader('set-cookie', tx.cookie + '; Secure; HttpOnly; SameSite=Strict; Path=/; Max-Age=120');
+        const cookie = '__Host-octane=' + randomBytes(32).toString('base64url');
+        exchange.prepare(data.tx, cookie);
+        res.setHeader('set-cookie', cookie + '; Secure; HttpOnly; SameSite=Strict; Path=/; Max-Age=120');
         reply({ ok: true });
       } else if (req.url === '/bind') {
         fields('tx', 'access', 'refresh', 'sdkDevice');
-        const tx = pending.get(data.tx);
-        if (!tx?.cookie || req.headers.cookie !== tx.cookie) throw new Error();
-        pending.delete(data.tx);
+        const tx = exchange.claim(data.tx, req.headers.cookie ?? '');
         res.setHeader('set-cookie', '__Host-octane=; Secure; HttpOnly; SameSite=Strict; Path=/; Max-Age=0');
         const id = await sessions.reserve(tx.device, { access: data.access, refresh: data.refresh, sdkDevice: data.sdkDevice });
-        reply(exchange.bind(data.tx, id));
+        reply(tx.issue(id));
       } else if (req.url === '/exchange') {
         fields('code', 'state', 'verifier', 'deviceId', 'redirectUri');
         const session = exchange.consume(caller, data);
@@ -80,6 +76,15 @@ export function trialServer(tls: ServerOptions, origin: string, gateway: string,
           reply(await sessions.activate(id, data.deviceId));
           return;
         }
+        if ('sessions' in api && (req.url === '/challenge' || req.url === '/verify')) {
+          const verify = req.url === '/verify';
+          if (verify) {
+            fields('deviceId', 'code');
+            if (!/^[0-9]{6}$/.test(data.code)) throw new Error();
+          } else fields('deviceId');
+          reply(await api.sessions.run(id, data.deviceId, verify ? 'verify' : 'challenge', data.code));
+          return;
+        }
         if (!action) throw new Error();
         if (action === 'write') {
           fields('deviceId', 'value');
@@ -91,7 +96,7 @@ export function trialServer(tls: ServerOptions, origin: string, gateway: string,
         reply(await sessions.run(id, data.deviceId, action, data.requestId));
       }
     } catch (error) {
-      res.writeHead(error instanceof MissingSession ? 401 : 403).end();
+      res.writeHead(error instanceof MissingSession ? 401 : error instanceof SessionBusy ? 409 : 403).end();
     }
   });
 }

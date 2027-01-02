@@ -117,7 +117,7 @@ async function activate(session, deviceId) {
   return { ok: true };
 }
 
-async function execute(action) {
+async function execute(action, code) {
   const storeSafe = await access;
   if (!storeSafe) {
     const blocked = { upgradeRequired: true, message: '请升级浏览器后再使用云登录和同步。本机资料仍可使用。' };
@@ -147,23 +147,33 @@ async function execute(action) {
   }
   if (action === 'login' && stored.octaneP0Session) return { ok: false, status: 409 };
   if (action === 'login') return login(deviceId, redirectUri);
-  if (!['refresh', 'confirm', 'read', 'write'].includes(action)) return { ok: false, status: 403 };
+  if (!['refresh', 'challenge', 'verify', 'confirm', 'read', 'write'].includes(action)) return { ok: false, status: 403 };
   const session = stored.octaneP0Session;
   if (!session) return { ok: false, status: 401 };
   if (['read', 'write'].includes(action) && stored.octaneP0Confirmed !== true) {
     return { ok: false, status: 403 };
   }
   const body = { deviceId };
+  if (action === 'verify') {
+    if (typeof code !== 'string' || !/^[0-9]{6}$/.test(code)) return { ok: false, status: 403 };
+    body.code = code;
+  }
   if (action === 'write') body.value = sample;
   if (action === 'refresh') body.requestId = crypto.randomUUID();
   let result;
   try {
     result = await post(action, body, session);
   } catch (error) {
-    if (action !== 'refresh') throw error;
+    if (action !== 'refresh' || error === 409) throw error;
     await clearSession();
     return { ok: false, status: typeof error === 'number' ? error : 0, reauthenticate: true };
   }
+  if (action === 'challenge') {
+    const seconds = result?.seconds;
+    return Number.isSafeInteger(seconds) && seconds > 0 && seconds <= 600
+      ? { ok: true, seconds } : { ok: false, status: 0 };
+  }
+  if (action !== 'read' && result?.ok !== true) return { ok: false, status: 0 };
   if (action === 'confirm') await local.set({ octaneP0Confirmed: true });
   if (action !== 'read') return { ok: true };
   if (result.value !== null && result.value !== sample) return { ok: false, status: 0 };
@@ -173,9 +183,9 @@ async function execute(action) {
 // 同一后台串行处理，避免前一次确认覆盖退出或换号后的授权状态。
 let pending = Promise.resolve();
 let refreshing;
-globalThis.octaneTrial = action => {
+globalThis.octaneTrial = (action, code) => {
   if (action === 'refresh' && refreshing) return refreshing;
-  pending = pending.then(() => execute(action)).catch(async error => {
+  pending = pending.then(() => execute(action, code)).catch(async error => {
     if (error === 401 && action !== 'revoke') {
       await clearSession().catch(() => {});
       if (storageError) return { ok: false, storageError };

@@ -4,11 +4,9 @@ import type { SessionApi, Tokens } from './sessions.mts';
 const trialRpc = '/v1/rdb/rest/rpc/octane_p0_trial_v2';
 type Grant = { secret: string; expiresAt: number };
 
-// 只面向这次隔离实验创建的合成身份。没有真实邮箱的业务授权路径。
-export async function cloudApi(env: string, accounts: string[], grants = new Map<string, Grant>()): Promise<SessionApi> {
-  if (!/^octane-test-[a-z0-9]+$/.test(env) || !accounts.every(a => /^octp0[a-f0-9]{16}$/.test(a))) {
-    throw new Error('实验配置不符');
-  }
+// 两个隔离入口共用固定网关、签发方、在线核验和用户会话轮换。
+export async function authGateway(env: string) {
+  if (!/^octane-test-[a-z0-9]+$/.test(env)) throw new Error('实验配置不符');
   const base = 'https://' + env + '.api.tcloudbasegateway.com';
   async function request(path: string, tokens?: Tokens, body?: object, binding?: { device: string; proof: string; enrollment?: string }) {
     const result = await fetch(base + path, {
@@ -30,7 +28,8 @@ export async function cloudApi(env: string, accounts: string[], grants = new Map
   const jwks: Array<JsonWebKey & { kid: string }> = (await request('/auth/v1/certs')).keys;
   const decode = (part: string) => JSON.parse(Buffer.from(part, 'base64url').toString());
   return {
-    async check(tokens) {
+    request,
+    async claims(tokens: Tokens) {
       const parts = tokens.access.split('.');
       if (parts.length !== 3) throw new Error('令牌无效');
       const [header, claims, signature] = parts as [string, string, string];
@@ -50,18 +49,31 @@ export async function cloudApi(env: string, accounts: string[], grants = new Map
       }
       const info = await request('/auth/v1/token/introspect', tokens);
       if (info.sub !== user.sub || (info.active !== undefined && info.active !== true)) throw new Error('会话已失效');
-      if (!accounts.includes(user.sub)) throw new Error('非本次实验身份');
-      return user.sub;
+      return user as { sub: string; email?: unknown; is_anonymous?: unknown };
     },
-    async rotate(tokens) {
+    async rotate(tokens: Tokens) {
       const result = await request('/auth/v1/token', tokens, { grant_type: 'refresh_token', refresh_token: tokens.refresh });
       if (typeof result.access_token !== 'string' || !result.access_token.trim() ||
           typeof result.refresh_token !== 'string' || !result.refresh_token.trim() ||
           result.refresh_token === tokens.refresh) throw new Error('轮换失败');
       return { access: result.access_token, refresh: result.refresh_token, sdkDevice: tokens.sdkDevice };
     },
-    async logout(tokens) {
+    async logout(tokens: Tokens) {
       await request('/auth/v1/user/signout', tokens, {});
+    },
+  };
+}
+
+// 保留 v2 预置合成账号试验，不能从这里获取 v3 的登记资格。
+export async function cloudApi(env: string, accounts: string[], grants = new Map<string, Grant>()): Promise<SessionApi> {
+  if (!accounts.every(a => /^octp0[a-f0-9]{16}$/.test(a))) throw new Error('实验配置不符');
+  const { request, claims, rotate, logout } = await authGateway(env);
+  return {
+    rotate, logout,
+    async check(tokens) {
+      const { sub } = await claims(tokens);
+      if (!accounts.includes(sub)) throw new Error('非本次实验身份');
+      return sub;
     },
     async enroll(tokens, device, proof) {
       const grant = grants.get(device);

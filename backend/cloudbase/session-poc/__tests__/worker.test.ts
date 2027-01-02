@@ -19,7 +19,7 @@ function setup(session = '测试会话', supported: boolean | 'unconfirmed' = tr
     const context = {
       chrome: { storage: { local }, identity, runtime: { id: '测试扩展' } },
       self: { origin: '测试来源' }, fetch: network, indexedDB, AbortSignal, crypto, btoa, TextEncoder, URLSearchParams,
-      octaneTrial: undefined as unknown as (action: string) => Promise<{ ok: boolean; status?: number }>,
+      octaneTrial: undefined as unknown as (action: string, code?: string) => Promise<{ ok: boolean; status?: number }>,
     };
     runInNewContext(readFileSync(new URL('../extension/worker.js', import.meta.url), 'utf8'), context);
     return context.octaneTrial;
@@ -48,6 +48,29 @@ function startLogin(loseExchange = false) {
 }
 
 describe('隔离扩展后台 — 同一设备的请求顺序', () => {
+  it('用户单独核验邮箱 → 验证码只发到固定验码入口，禁止持久化，仍未同意上传', async () => {
+    const { run, network, local } = setup();
+    network.mockResolvedValueOnce(Response.json({ seconds: 600 }));
+
+    await expect(run('challenge')).resolves.toEqual({ ok: true, seconds: 600 });
+    await expect(run('verify', '不是验证码')).resolves.toMatchObject({ ok: false });
+    await expect(run('verify', '1'.repeat(6))).resolves.toEqual({ ok: true });
+    await expect(run('write')).resolves.toMatchObject({ ok: false });
+
+    expect(paths(network)).toEqual(['/challenge', '/verify']);
+    expect(Object.keys(JSON.parse(String(network.mock.calls[1]?.[1]?.body))).sort()).toEqual(['code', 'deviceId']);
+    expect(local.set).not.toHaveBeenCalled();
+  });
+
+  it('另一实例仍在轮换 → 提示稍后重试，不能清理当前会话', async () => {
+    const { run, network, local } = setup();
+    network.mockResolvedValueOnce(new Response(null, { status: 409 }));
+
+    await expect(run('refresh')).resolves.toEqual({ ok: false, status: 409 });
+    await expect(run('status')).resolves.toMatchObject({ signedIn: true });
+    expect(local.remove).not.toHaveBeenCalled();
+  });
+
   it('重复登录 → 保留旧绑定且不再发起新交易', async () => {
     const { run, network } = setup();
 

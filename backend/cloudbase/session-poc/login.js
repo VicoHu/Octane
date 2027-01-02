@@ -57,12 +57,13 @@ button.onclick = async () => {
   const secret = document.querySelector('#secret');
   const username = document.querySelector('#user').value;
   try {
-    if (!/^octp0[a-f0-9]{16}$/.test(username)) throw new Error('仅限合成账号');
+    if (!/^octp0[a-f0-9]{16}(?:@example\.invalid)?$/.test(username)) throw new Error('仅限合成账号');
     const app = cloudbase.init({
       env: ENV_ID, accessKey: PUBLIC_KEY, region: 'ap-shanghai',
       endPointMode: 'GATEWAY', persistence: 'none', auth: { detectSessionInUrl: false },
     });
-    const result = await app.auth.signInWithPassword({ username, password: secret.value });
+    const identity = username.includes('@') ? { email: username } : { username };
+    const result = await app.auth.signInWithPassword({ ...identity, password: secret.value });
     secret.value = '';
     const session = (await app.auth.getSession()).data?.session;
     if (result.error || !session || !sdkDevice) throw new Error('登录失败');
