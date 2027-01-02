@@ -2,6 +2,8 @@
 
 关联 [#111](https://github.com/VicoHu/Octane/issues/111) · [规格](../specs/2026-12-31-cloudbase-sync-spec.md) · [验证计划](2026-12-31-cloudbase-sync-poc.md) · [任务](2026-12-31-cloudbase-sync-tasks.md)
 
+**最新进展 · 2027-01-02 22 时段**　[Chrome 兼容性和中断复验](../../research/issue-111-cloudbase-recovery.md)补测 D02、D04、D05 和费用模型。保留整包最低 116，云能力单独检查。本机 HTTPS 配合隔离 T1 完成设备重登和双配置复测，邮箱与正式托管未签收，D13 仍为 No-Go。后文保留各轮当时的结果。
+
 ## D01 · 冻结输入
 
 2026-12-31。开发基线 `3a89e43`，已合并 [#112](https://github.com/VicoHu/Octane/pull/112)。保留发行版 0.3.2.0 的本机行为和备份 v6。P0 使用单独的 MV3 包与合成资料库。禁用日常浏览器配置、生产环境、额外采购和自动升配。

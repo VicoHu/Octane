@@ -122,6 +122,10 @@
 
 ### 5.1 MV3 登录路线
 
+**P0 兼容性与恢复复验**　[最新记录](../../research/issue-111-cloudbase-recovery.md)保留整包最低 Chrome 116。本机编辑、导入导出和第三方备份不依赖云登录。云实验入口在申请权限前、后台读取凭据前分别检查所用存储区能否确认受限访问。缺失、拒绝或未确认时提示升级，不发送云请求，不降级保存。以实际能力判定，尚未逐版界定可云登录的最低版本。
+
+隔离 v2 实验中，控制器只预置合成账号与设备的临时登记资格。兑换后先在扩展持久化待激活状态，再由普通用户 RPC 登记设备。激活可以续办，确认同步仍须单独执行。失去会话须重新登录和确认。退出分别报告本机清理与远端撤销的结果。临时资格、内存会话和固定书签只用于验证中断恢复，不能用于产品开户。
+
 下列为原直连与官方换码设计。仅在[隔离 PoC](../../research/issue-111-cloudbase-session-poc.md)额外试验 Octane 自有的一次性交易，扩展只持有受限设备会话，上游令牌由本机独立进程暂存和轮换。该测试未证明腾讯提供这套授权码协议或正式支持第三方接管会话。正式方案仍需确认登录契约、用户授权和凭据托管边界。
 
 - 前提为 [Auth v3 的 PG 环境](https://docs.cloudbase.net/authentication-versions/v3)。核对实际认证版本、邮箱身份源、[验证码注册](https://docs.cloudbase.net/authentication-v3/method/signup)、[邮箱密码登录](https://docs.cloudbase.net/authentication-v3/method/username-login)、找回和修改密码。优先用输入验证码路径，不依赖 Magic Link、重定向或常驻 DOM。触发 [captcha_required](https://docs.cloudbase.net/http-api/auth/auth-send-verification) 时用官方允许的挑战流程，无法合规完成则阻断该路线。

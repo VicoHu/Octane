@@ -9,14 +9,14 @@ const base = 'https://' + env + '.api.tcloudbasegateway.com';
 const sub = 'octp0aaaaaaaaaaaaaaaa';
 const { privateKey, publicKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
 
-function identity(response: object = { sub }, accounts = [sub]) {
+function identity(response: object = { sub }, accounts = [sub], grants?: Parameters<typeof cloudApi>[2]) {
   const key = { ...publicKey.export({ format: 'jwk' }), kid: 'test' };
   const net = vi.fn<typeof fetch>()
     .mockResolvedValueOnce(Response.json({ issuer: base, jwks_uri: base + '/auth/v1/certs' }))
     .mockResolvedValueOnce(Response.json({ keys: [key] }))
     .mockResolvedValueOnce(Response.json(response));
   vi.stubGlobal('fetch', net);
-  return cloudApi(env, accounts);
+  return cloudApi(env, accounts, grants);
 }
 
 function issue(claims = {}) {
@@ -78,6 +78,48 @@ describe('服务端验证合成用户的身份', () => {
     const api = await identity({ sub, active: false });
     await expect(api.check(issue())).rejects.toThrow('会话已失效');
   });
+
+  it('预置资格已到期 → 不发送登记请求', async () => {
+    const device = crypto.randomUUID();
+    const grant = { secret: 'A'.repeat(43), expiresAt: Date.now() };
+    const api = await identity({ ok: true }, [sub], new Map([[device, grant]]));
+
+    await expect(api.enroll({ ...issue(), sdkDevice: 'sdk' }, device, 'B'.repeat(43))).rejects.toThrow('已过期');
+    expect(fetch).toHaveBeenCalledTimes(2);
+  });
+
+  it('登记返回 200 但没有明确确认 → 不签发设备资格', async () => {
+    const device = crypto.randomUUID();
+    const grant = { secret: 'A'.repeat(43), expiresAt: Date.now() + 60_000 };
+    const api = await identity({}, [sub], new Map([[device, grant]]));
+
+    await expect(api.enroll({ ...issue(), sdkDevice: 'sdk' }, device, 'B'.repeat(43))).rejects.toThrow('设备未登记');
+    expect(fetch).toHaveBeenCalledTimes(3);
+  });
+
+  it('激活仅用该设备的登记证明 → 普通用户调用受限登记接口', async () => {
+    const net = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(Response.json({ issuer: base, jwks_uri: base + '/auth/v1/certs' }))
+      .mockResolvedValueOnce(Response.json({ keys: [] }))
+      .mockResolvedValueOnce(Response.json({ ok: true }));
+    vi.stubGlobal('fetch', net);
+    const expiresAt = Date.now() + 15_000;
+    const device = crypto.randomUUID();
+    const secret = 'A'.repeat(43);
+    const proof = 'B'.repeat(43);
+    const tokens = { ...issue(), sdkDevice: 'sdk-device' };
+    const api = await cloudApi(env, [sub], new Map([[device, { secret, expiresAt }]]));
+
+    await expect(api.enroll(tokens, device, proof)).resolves.toBe(expiresAt);
+
+    const headers = new Headers(net.mock.calls[2]?.[1]?.headers);
+    expect(headers.get('x-octane-enroll')).toBe(secret);
+    expect(headers.get('x-octane-proof')).toBe(proof);
+    expect(headers.get('x-octane-device')).toBe(device);
+    expect(JSON.parse(String(net.mock.calls[2]?.[1]?.body))).toEqual({ p_action: 'activate', p_device: device, p_value: null });
+    await expect(api.enroll(tokens, crypto.randomUUID(), proof)).rejects.toThrow();
+    expect(net).toHaveBeenCalledTimes(3);
+  });
 });
 
 describe('隔离网关 — 用户态固定 RPC', () => {
@@ -92,7 +134,8 @@ describe('隔离网关 — 用户态固定 RPC', () => {
     await cloud.rpc({ access: 'test', refresh: 'hidden', sdkDevice: 'sdk' }, 'device', 'proof', 'read', null);
 
     const [url, options] = net.mock.calls[2]!;
-    expect(url).toBe(base + '/v1/rdb/rest/rpc/octane_p0_trial_v1');
+    expect(url).toBe(base + '/v1/rdb/rest/rpc/octane_p0_trial_v2');
+    expect(options?.headers).not.toHaveProperty('x-octane-enroll');
     expect(options?.headers).toMatchObject({
       'x-octane-device': 'device', 'x-octane-proof': 'proof', authorization: 'Bearer test',
     });

@@ -1,5 +1,7 @@
 # #111 · MV3 一次性登录交接与单端撤销实测
 
+> 本页保留 18 时段的 v1 结果与当时的复测步骤。后续改用 v2 设备登记，最新状态见[兼容性与中断恢复复验](issue-111-cloudbase-recovery.md)。
+
 2027-01-02，北京时间。基线 `6bfcb9f` · [PRD](https://github.com/VicoHu/Octane/issues/111) · [验收标准](../superpowers/plans/2026-12-31-cloudbase-sync-poc.md) · [直连对照](issue-111-cloudbase-mv3-auth.md) · [前轮云函数入口](issue-111-cloudbase-bff-probe.md)
 
 **结论为 No-Go，暂停 P1。** 两个真实 Chrome 配置已通过本机 HTTPS 入口完成合成登录、各两轮刷新、重启和同账号单条书签传输。A 退出后旧 JWT 仍通过身份探针，旧设备却不能再读写试验书签，B 可以继续。这个结果支持继续评估轻量 BFF。当前没有必须自建整套账号服务的证据。

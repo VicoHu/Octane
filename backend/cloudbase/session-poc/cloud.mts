@@ -1,18 +1,22 @@
 import { createPublicKey, verify } from 'node:crypto';
 import type { SessionApi, Tokens } from './sessions.mts';
 
+const trialRpc = '/v1/rdb/rest/rpc/octane_p0_trial_v2';
+type Grant = { secret: string; expiresAt: number };
+
 // 只面向这次隔离实验创建的合成身份。没有真实邮箱的业务授权路径。
-export async function cloudApi(env: string, accounts: string[]): Promise<SessionApi> {
+export async function cloudApi(env: string, accounts: string[], grants = new Map<string, Grant>()): Promise<SessionApi> {
   if (!/^octane-test-[a-z0-9]+$/.test(env) || !accounts.every(a => /^octp0[a-f0-9]{16}$/.test(a))) {
     throw new Error('实验配置不符');
   }
   const base = 'https://' + env + '.api.tcloudbasegateway.com';
-  async function request(path: string, tokens?: Tokens, body?: object, binding?: { device: string; proof: string }) {
+  async function request(path: string, tokens?: Tokens, body?: object, binding?: { device: string; proof: string; enrollment?: string }) {
     const result = await fetch(base + path, {
       method: body ? 'POST' : 'GET', redirect: 'error', credentials: 'omit', signal: AbortSignal.timeout(10_000),
       headers: {
         ...(tokens ? { 'x-device-id': tokens.sdkDevice } : {}),
         ...(binding ? { 'x-octane-device': binding.device, 'x-octane-proof': binding.proof } : {}),
+        ...(binding?.enrollment ? { 'x-octane-enroll': binding.enrollment } : {}),
         ...(tokens && path !== '/auth/v1/token' ? { authorization: 'Bearer ' + tokens.access } : {}),
         ...(body ? { 'content-type': 'application/json' } : {}),
       },
@@ -59,8 +63,17 @@ export async function cloudApi(env: string, accounts: string[]): Promise<Session
     async logout(tokens) {
       await request('/auth/v1/user/signout', tokens, {});
     },
+    async enroll(tokens, device, proof) {
+      const grant = grants.get(device);
+      if (!grant?.secret || !Number.isSafeInteger(grant.expiresAt) || grant.expiresAt <= Date.now()) throw new Error('设备未预置或已过期');
+      const result = await request(trialRpc, tokens, {
+        p_device: device, p_action: 'activate', p_value: null,
+      }, { device, proof, enrollment: grant.secret });
+      if (result?.ok !== true) throw new Error('设备未登记');
+      return grant.expiresAt;
+    },
     async rpc(tokens, device, proof, action, value) {
-      const rpcResult = await request('/v1/rdb/rest/rpc/octane_p0_trial_v1', tokens, {
+      const rpcResult = await request(trialRpc, tokens, {
         p_device: device, p_action: action, p_value: value,
       }, { device, proof });
       if (action !== 'read' && rpcResult?.ok === true) return { ok: true };

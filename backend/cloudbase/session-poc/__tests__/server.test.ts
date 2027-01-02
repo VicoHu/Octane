@@ -20,7 +20,8 @@ async function setup() {
     rotate: vi.fn().mockResolvedValue({ access: '新访问', refresh: '新刷新', sdkDevice: '网页设备' }),
     logout: vi.fn().mockResolvedValue(undefined), rpc: vi.fn(),
   };
-  const server = trialServer({}, extension, 'https://example.invalid', '', upstream, vi.fn());
+  const provision = vi.fn().mockResolvedValue(Date.now() + 60_000);
+  const server = trialServer({}, extension, 'https://example.invalid', '', { ...upstream, enroll: provision });
   // 只在临时回环端口接入真实请求处理器，TLS 由浏览器实测覆盖。
   const loop = createServer((req, res) => server.emit('request', req, res)).listen(0, '127.0.0.1');
   onTestFinished(async () => { await loop[Symbol.asyncDispose](); });
@@ -29,10 +30,11 @@ async function setup() {
   if (!address || typeof address === 'string') throw new Error('未取得回环端口');
   const port = address.port;
 
-  async function post(path: string, origin: string, data: object, cookie = '') {
+  async function post(path: string, origin: string, data: object, cookie = '', session = '') {
     const body = JSON.stringify(data);
     const headers = {
       host: 'localhost:8080', origin, cookie,
+      ...(session ? { authorization: 'Bearer ' + session } : {}),
       'content-type': 'application/json', 'content-length': Buffer.byteLength(body),
     };
     const req = request({ host: '127.0.0.1', port, method: 'POST', path, headers });
@@ -50,7 +52,23 @@ async function setup() {
     const bind = { tx, access: '访问', refresh: '刷新', sdkDevice: '网页设备' };
     return { bind, cookie };
   }
-  return { post, upstream, prepare };
+  async function exchange() {
+    const { bind, cookie } = await prepare();
+    const callback = await post('/bind', home, bind, cookie);
+    const grant = JSON.parse(callback.body);
+    const response = await post('/exchange', extension, {
+      ...grant, deviceId: start.deviceId, verifier: 'AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE',
+    });
+    return { callback, grant, response };
+  }
+  async function activate() {
+    const { response } = await exchange();
+    const { session } = JSON.parse(response.body);
+    const saved = await post('/activate', extension, { deviceId: start.deviceId }, '', session);
+    expect(saved.status).toBe(200);
+    return session;
+  }
+  return { post, upstream, prepare, provision, exchange, activate };
 }
 
 describe('首方登录 — 请求边界', () => {
@@ -63,19 +81,41 @@ describe('首方登录 — 请求边界', () => {
   });
 
   it('页面携带对应交易的安全 Cookie → 原扩展可凭短码取得设备会话', async () => {
-    const { post, prepare } = await setup();
-    const { bind, cookie } = await prepare();
+    const { exchange, provision } = await setup();
 
-    const callback = await post('/bind', home, bind, cookie);
-    const grant = JSON.parse(callback.body);
-    const response = await post('/exchange', extension, {
-      ...grant, deviceId: start.deviceId, verifier: 'AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE',
-    });
+    const { callback, grant, response } = await exchange();
 
     expect([callback.status, response.status]).toEqual([200, 200]);
     expect(callback.setCookie).toContain('Max-Age=0');
     expect(grant).toEqual({ code: expect.any(String), state: start.state, redirectUri: start.redirectUri });
     expect(JSON.parse(response.body)).toEqual({ session: expect.stringMatching(/^[\w-]{43}$/) });
+    expect(provision).not.toHaveBeenCalled();
+  });
+
+  it('同一刷新请求重复送达 → 两次均成功且上游只轮换一次', async () => {
+    const { post, upstream, provision, activate } = await setup();
+    const session = await activate();
+    expect(provision).toHaveBeenCalledTimes(1);
+    upstream.rotate.mockClear();
+    const refresh = { deviceId: start.deviceId, requestId: crypto.randomUUID() };
+    for (let n = 0; n < 2; n++) {
+      const rotated = await post('/refresh', extension, refresh, '', session);
+      expect(rotated.status).toBe(200);
+    }
+    expect(upstream.rotate).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([{}, { requestId: 'invalid' }])('刷新请求号缺失或无效 %j → 核验与轮换前拒绝', async fields => {
+    const { post, activate, upstream } = await setup();
+    const session = await activate();
+    upstream.check.mockClear();
+    upstream.rotate.mockClear();
+
+    const denied = await post('/refresh', extension, { deviceId: start.deviceId, ...fields }, '', session);
+
+    expect(denied.status).toBe(403);
+    expect(upstream.check).not.toHaveBeenCalled();
+    expect(upstream.rotate).not.toHaveBeenCalled();
   });
 
   it('使用另一笔交易的 Cookie → 不尝试上游鉴权', async () => {
@@ -111,5 +151,16 @@ describe('首方登录 — 请求边界', () => {
 
     expect([first.status, replay.status]).toEqual([200, 403]);
     expect(upstream.rotate).toHaveBeenCalledTimes(1);
+  });
+
+  it('新服务实例收到原实例的已激活会话 → 明确要求重新认证', async () => {
+    const first = await setup();
+    const session = await first.activate();
+    const { post, provision } = await setup();
+
+    const denied = await post('/activate', extension, { deviceId: start.deviceId }, '', session);
+
+    expect(denied.status).toBe(401);
+    expect(provision).not.toHaveBeenCalled();
   });
 });

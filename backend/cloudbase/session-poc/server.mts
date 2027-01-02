@@ -2,15 +2,14 @@ import { randomBytes } from 'node:crypto';
 import { createServer, type ServerOptions } from 'node:https';
 import { readFileSync } from 'node:fs';
 import { createExchange } from './exchange.mts';
-import { createSessions, type SessionApi } from './sessions.mts';
+import { createSessions, MissingSession, type SessionApi } from './sessions.mts';
 
 const home = 'https://localhost:8080';
 const actions = ['read', 'write', 'refresh', 'confirm', 'revoke'] as const;
-type Binding = ReturnType<ReturnType<typeof createSessions>['activate']>;
 
 // 仅运行在本机回环接口。服务端没有数据库管理权限。
 export function trialServer(tls: ServerOptions, origin: string, gateway: string, script: string,
-  api: SessionApi, onBinding: (b: Binding) => void) {
+  api: SessionApi) {
   const redirect = 'https://' + origin.slice('chrome-extension://'.length) + '.chromiumapp.org/octane';
   const exchange = createExchange(origin, redirect);
   const sessions = createSessions(api);
@@ -71,20 +70,28 @@ export function trialServer(tls: ServerOptions, origin: string, gateway: string,
       } else if (req.url === '/exchange') {
         fields('code', 'state', 'verifier', 'deviceId', 'redirectUri');
         const session = exchange.consume(caller, data);
-        onBinding(sessions.activate(session));
         reply({ session });
       } else {
         const action = actions.find(a => '/' + a === req.url);
         const id = /^Bearer ([\w-]{43})$/.exec(req.headers.authorization ?? '')?.[1];
-        if (!action || !id) throw new Error();
+        if (!id) throw new Error();
+        if (req.url === '/activate') {
+          fields('deviceId');
+          reply(await sessions.activate(id, data.deviceId));
+          return;
+        }
+        if (!action) throw new Error();
         if (action === 'write') {
           fields('deviceId', 'value');
           if (data.value !== 'https://example.invalid/octane-p0') throw new Error();
+        } else if (action === 'refresh') {
+          fields('deviceId', 'requestId');
+          if (!/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(data.requestId)) throw new Error();
         } else fields('deviceId');
-        reply(await sessions.run(id, data.deviceId, action));
+        reply(await sessions.run(id, data.deviceId, action, data.requestId));
       }
-    } catch {
-      res.writeHead(403).end();
+    } catch (error) {
+      res.writeHead(error instanceof MissingSession ? 401 : 403).end();
     }
   });
 }
