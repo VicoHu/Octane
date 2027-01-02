@@ -2,7 +2,11 @@
 
 [PRD #111](https://github.com/VicoHu/Octane/issues/111) · [P0 技术规格](../specs/2026-12-31-cloudbase-sync-spec.md) · [PoC 验证计划](./2026-12-31-cloudbase-sync-poc.md)
 
-**状态**　2026-12-31，设计评审稿。已交付的是规格、实验计划和任务拆分。所有下列实验、开发、发布任务均未开始。编号供跟进引用，不代表已创建 GitHub Issue 或已授权开通资源。
+**状态 · 2027-01-02**　D02 保留 Chrome 116 本机支持，按能力限制云入口。D04、D05 已做[首方交接与单端撤销](../../research/issue-111-cloudbase-session-poc.md)及[合成设备重登与中断复验](../../research/issue-111-cloudbase-recovery.md)。仍缺权威邮箱对照、独立设备自动开户、正式托管恢复与稳定版双机同包证据。D06 保留[离线实验](2026-12-31-cloudbase-sync-run.md)，未接入该通道。D07–D12 未验收，D13 为阶段性 No-Go，P1 暂停。
+
+**D04、D05 补记**　[单邮箱注册验证](../../research/issue-111-cloudbase-recovery.md#7-单邮箱注册验证)通过网页验码注册和密码登录。普通用户会话未提供可放行同步的明确验证标记，不能据此通过邮箱授权门槛。
+
+**实施进度 · 2027-01-03**　D04、D05 增加[受控入口 v3](../../research/issue-111-cloudbase-bff-v3.md)。本机合成双配置完成设备自主登记、独立确认、重启与单端撤销。T1 仅只读复核和 SQL 风险预检，未部署。未核实真实邮箱与换绑失效、正式共享状态、平台脱敏及真实普通角色权限矩阵。D06 仍限离线，D07–D12 不扩大实验，D13 保持 No-Go。
 
 ## 1. 如何排期
 

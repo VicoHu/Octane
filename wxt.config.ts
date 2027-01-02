@@ -6,6 +6,7 @@ export default defineConfig({
   modules: ["@wxt-dev/module-react"],
   vite: () => ({
     plugins: [tailwindcss()],
+    define: { "import.meta.env.OCTANE_P0": '"0"', "import.meta.env.OCTANE_P0_KEY": '""' },
   }),
   manifest: {
     // Edge 商城通过扫描 _locales/ 与 default_locale 识别语言；占位符必须配合使用。

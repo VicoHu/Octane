@@ -39,7 +39,7 @@ describe('windowWorkspaceBinding — 窗口↔工作区绑定 storage.local 分�
   });
 });
 
-describe('windowWorkspaceBinding — listAllBindings（扫全量 storage.local）', () => {
+describe('windowWorkspaceBinding — listAllBindings（只读绑定）', () => {
   it('返回所有 windowId→wsId 的 Map（忽略非 binding key）', async () => {
     installChromeStorageLocal({
       initial: {
@@ -59,5 +59,25 @@ describe('windowWorkspaceBinding — listAllBindings（扫全量 storage.local�
   it('无任何 binding → 返回空 Map', async () => {
     installChromeStorageLocal({ initial: { lastWorkspaceId: 'ws-a' } });
     expect(await listAllBindings()).toEqual(new Map());
+  });
+
+  it('列出窗口绑定不向页面读取其他存储值和后台凭据', async () => {
+    const { local } = installChromeStorageLocal({
+      initial: { 'windowWorkspaceBinding.42': 'ws-a', 'octane-p0-session': '合成凭据' },
+    });
+
+    expect(await listAllBindings()).toEqual(new Map([[42, 'ws-a']]));
+    expect(local.get).toHaveBeenCalledWith(['windowWorkspaceBinding.42']);
+  });
+
+  it('没有 getKeys 的旧浏览器只按活动窗口取绑定', async () => {
+    const { local } = installChromeStorageLocal({
+      initial: { 'windowWorkspaceBinding.1': 'ws-a', 'windowWorkspaceBinding.2': '旧窗口' },
+    });
+    Reflect.deleteProperty(local, 'getKeys');
+    Object.assign(chrome, { windows: { getAll: async () => [{ id: 1 }] } });
+
+    expect(await listAllBindings()).toEqual(new Map([[1, 'ws-a']]));
+    expect(local.get).toHaveBeenCalledWith(['windowWorkspaceBinding.1']);
   });
 });

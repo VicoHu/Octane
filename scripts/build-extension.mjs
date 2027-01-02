@@ -6,7 +6,12 @@ const browser = browserIndex >= 0 ? process.argv[browserIndex + 1] : undefined;
 const run = process.argv.includes('--zip') ? zip : build;
 
 try {
-  await run(browser ? { browser } : undefined);
+  if (process.argv.includes('--cloudbase-p0')) {
+    const { cloudbaseP0Config } = await import('./cloudbase-p0.ts');
+    await run(cloudbaseP0Config(process.env));
+  } else {
+    await run(browser ? { browser } : undefined);
+  }
   // WXT 0.20.x 在当前工具链下完成 build 后仍残留事件循环 handle。
   // core build Promise 已成功 resolve，此处显式退出；真实构建异常仍由 catch 返回非 0。
   process.exit(0);

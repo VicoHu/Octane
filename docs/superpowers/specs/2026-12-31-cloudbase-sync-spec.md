@@ -2,7 +2,9 @@
 
 **评审稿 · 2026-12-31**　[PRD #111](https://github.com/VicoHu/Octane/issues/111) · [PoC 验证计划](../plans/2026-12-31-cloudbase-sync-poc.md) · [任务与依赖](../plans/2026-12-31-cloudbase-sync-tasks.md)
 
-**当前判定**　建议保留 CloudBase 路线，先验证打包后的 MV3 鉴权、双端会话、权限边界和断点一致性。首发浏览器范围、删除与去重记录保留期、首轮 PoC 调度基线已确认，见 §12。其他工程方案待验证。尚无真实云环境或扩展端到端验证结果。本轮没有实施、建环境、采购或发布授权。
+**前轮判定 · 2027-01-02**　[本机 HTTPS 交接与 T1 实测](../../research/issue-111-cloudbase-session-poc.md)仍为 No-Go。保留 CloudBase 账号、普通用户 RPC 和 RLS。特许试验只允许合成身份、独立控制器预置的绑定和单条固定示例书签，正常扩展路径确认前业务出站为零，另做的未确认读写反例均被 BFF 拒绝。已复测双端重启和旧设备拒绝。真实业务仍须权威邮箱证据、自动绑定及防绕过。来源与 SDK 邮箱确认时间均不足以授权。未开放同步，未进入 P1。首发浏览器范围、删除与去重记录保留期、首轮 PoC 调度基线见 §12。
+
+**实施补记 · 2027-01-03**　P0 采用 CloudBase 与轻量 BFF。[受控入口 v3](../../research/issue-111-cloudbase-bff-v3.md)在本机验证设备会话、独立验码、单独确认和普通用户 RPC。下文预置设备仅指 v2。v3 由 BFF 在官方验码响应和在线身份复核后保存会话内证明，收到独立确认才登记随机设备。PG 只预置受控入口的登记凭据摘要。真实邮箱及托管尚待验收，D13 保持 No-Go。
 
 ## 1. 评审结论与边界
 
@@ -120,7 +122,17 @@
 
 ## 5. 鉴权与服务边界
 
+### 5.0 当前 P0 实施范围
+
+[受控入口的运行和回退](../../../backend/cloudbase/bff/README.md)限定合成资料。首方页面经官方 SDK 登录，BFF 不接收账号密码。交接短码、Cookie、预留会话和设备状态由本机加密事务存储持有。BFF 向当前账号邮箱发起独立挑战，核验后绑定环境、主体、邮箱、设备会话。证明不跨会话复用。未填写明确的试验授权时禁止发信。每次业务请求核对在线身份，PG 再用普通用户角色和设备资格校验授权。缺少证据、过期或撤销均拒绝。当前仅能在请求时检测到可见的身份变化，不能保证冻结或换绑即时失效。
+
 ### 5.1 MV3 登录路线
+
+**P0 兼容性与恢复复验**　[最新记录](../../research/issue-111-cloudbase-recovery.md)保留整包最低 Chrome 116。本机编辑、导入导出和第三方备份不依赖云登录。云实验入口在申请权限前、后台读取凭据前分别检查所用存储区能否确认受限访问。缺失、拒绝或未确认时提示升级，不发送云请求，不降级保存。以实际能力判定，尚未逐版界定可云登录的最低版本。
+
+隔离 v2 实验中，控制器只预置合成账号与设备的临时登记资格。兑换后先在扩展持久化待激活状态，再由普通用户 RPC 登记设备。激活可以续办，确认同步仍须单独执行。失去会话须重新登录和确认。退出分别报告本机清理与远端撤销的结果。临时资格、内存会话和固定书签只用于验证中断恢复，不能用于产品开户。
+
+下列为原直连与官方换码设计。仅在[隔离 PoC](../../research/issue-111-cloudbase-session-poc.md)额外试验 Octane 自有的一次性交易，扩展只持有受限设备会话，上游令牌由本机独立进程暂存和轮换。该测试未证明腾讯提供这套授权码协议或正式支持第三方接管会话。正式方案仍需确认登录契约、用户授权和凭据托管边界。
 
 - 前提为 [Auth v3 的 PG 环境](https://docs.cloudbase.net/authentication-versions/v3)。核对实际认证版本、邮箱身份源、[验证码注册](https://docs.cloudbase.net/authentication-v3/method/signup)、[邮箱密码登录](https://docs.cloudbase.net/authentication-v3/method/username-login)、找回和修改密码。优先用输入验证码路径，不依赖 Magic Link、重定向或常驻 DOM。触发 [captcha_required](https://docs.cloudbase.net/http-api/auth/auth-send-verification) 时用官方允许的挑战流程，无法合规完成则阻断该路线。
 - 扩展只带公开环境参数及必要的 Publishable Key。用户手势下按用途申请目标环境的最小 HTTPS 主机权限，若认证与 RPC 同域仍分业务授权。后台固定目标和方法，限制重定向。核验[浏览器跨域规则](https://developer.chrome.com/docs/extensions/develop/concepts/network-requests)、[CloudBase 安全域名](https://docs.cloudbase.net/service/safety-domain)、预检、Origin、商店与解包 ID、[扩展 CSP](https://developer.chrome.com/docs/extensions/reference/manifest/content-security-policy)。禁止宽泛放行、关闭 CSP 或执行远程脚本。网页能登录不足以证明扩展可用。

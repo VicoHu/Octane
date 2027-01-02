@@ -27,10 +27,11 @@ export function installChromeStorageLocal(options: InstallOptions = {}) {
   const store: LocalStore = { ...(options.initial ?? {}) };
 
   const local = {
+    getKeys: vi.fn(async () => Object.keys(store)),
     get: vi.fn(
       options.getImpl ??
         (async (keys: string | string[] | null) => {
-          // null = 全量（chrome.storage.local.get(null) 语义；listAllBindings 扫所有绑定用）
+          // null = 全量（chrome.storage.local.get(null) 语义）
           if (keys === null) return { ...store };
           const arr = Array.isArray(keys) ? keys : [keys];
           const out: LocalStore = {};
