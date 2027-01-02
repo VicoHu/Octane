@@ -2,7 +2,7 @@
 
 2027-01-02，均为北京时间。基线 `825cb97` · [PRD](https://github.com/VicoHu/Octane/issues/111) · [验证计划](../superpowers/plans/2026-12-31-cloudbase-sync-poc.md) · [首轮结果](../superpowers/plans/2026-12-31-cloudbase-sync-run.md) · [直连与费用对照](issue-111-cloudbase-mv3-auth.md)
 
-**P1 仍为 No-Go。** T1 的独立 HTTP 路由可以接收指定 MV3 来源。另一次实验中，网页 SDK 建立的普通用户会话可以交给本机 Node 刷新。两段之间缺少可信的登录交接，退出后原访问令牌仍能通过只读 PG 身份探针。继续保留轻量 BFF 候选，尚无必须自建完整账号体系的证据。
+**本页记录下午的分段实验。** 晚间[真实扩展交接和撤销复测](issue-111-cloudbase-session-poc.md)已将合成账号接入本机 HTTPS 服务，云端固定书签 RPC 拒绝退出后的旧设备证明。邮箱证据、自动绑定与正式托管仍待验证，P1 暂停。
 
 ## 1. V01 · 固定扩展入口
 

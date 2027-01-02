@@ -2,7 +2,7 @@
 
 [PRD #111](https://github.com/VicoHu/Octane/issues/111) · [P0 技术规格](../specs/2026-12-31-cloudbase-sync-spec.md) · [PoC 验证计划](./2026-12-31-cloudbase-sync-poc.md)
 
-**状态 · 2027-01-02**　D04、D05 在[轻量 BFF 分段验证](../../research/issue-111-cloudbase-bff-probe.md)后仍受阻。D06 仅完成[离线实验](2026-12-31-cloudbase-sync-run.md)，D07–D12 未验收，D13 为阶段性 No-Go。先解决一次性交接、邮箱可信证据和撤销隔离，再按下表复测，P1 暂停。
+**状态 · 2027-01-02**　D04、D05 在[合成账号双端交接和单端撤销复测](../../research/issue-111-cloudbase-session-poc.md)后仍受阻。已验证同账号单条固定书签传输和旧证明拒绝。D06 保留[离线实验](2026-12-31-cloudbase-sync-run.md)，未接入该通道。D07–D12 未验收，D13 为阶段性 No-Go。需先补权威邮箱对照、自动设备绑定、兼容性和托管恢复证据，P1 暂停。
 
 ## 1. 如何排期
 

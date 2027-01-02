@@ -2,7 +2,7 @@
 
 **评审稿 · 2026-12-31**　[PRD #111](https://github.com/VicoHu/Octane/issues/111) · [PoC 验证计划](../plans/2026-12-31-cloudbase-sync-poc.md) · [任务与依赖](../plans/2026-12-31-cloudbase-sync-tasks.md)
 
-**当前判定 · 2027-01-02**　[轻量 BFF 分段验证](../../research/issue-111-cloudbase-bff-probe.md)仍为 No-Go。保留 CloudBase 账号、普通用户 RPC 和 RLS。只有在可信入口能完成一次性交接、权威邮箱验证和逐设备撤销，且直接请求不能绕过绑定后，才能试传合成业务数据。扩展来源不能作为身份凭证，SDK 显示的邮箱确认时间不能作为授权依据。未开放同步，未进入 P1。首发浏览器范围、删除与去重记录保留期、首轮 PoC 调度基线见 §12。
+**当前判定 · 2027-01-02**　[本机 HTTPS 交接与 T1 实测](../../research/issue-111-cloudbase-session-poc.md)仍为 No-Go。保留 CloudBase 账号、普通用户 RPC 和 RLS。特许试验只允许合成身份、独立控制器预置的绑定和单条固定示例书签，正常扩展路径确认前业务出站为零，另做的未确认读写反例均被 BFF 拒绝。已复测双端重启和旧设备拒绝。真实业务仍须权威邮箱证据、自动绑定及防绕过。来源与 SDK 邮箱确认时间均不足以授权。未开放同步，未进入 P1。首发浏览器范围、删除与去重记录保留期、首轮 PoC 调度基线见 §12。
 
 ## 1. 评审结论与边界
 
@@ -121,6 +121,8 @@
 ## 5. 鉴权与服务边界
 
 ### 5.1 MV3 登录路线
+
+下列为原直连与官方换码设计。仅在[隔离 PoC](../../research/issue-111-cloudbase-session-poc.md)额外试验 Octane 自有的一次性交易，扩展只持有受限设备会话，上游令牌由本机独立进程暂存和轮换。该测试未证明腾讯提供这套授权码协议或正式支持第三方接管会话。正式方案仍需确认登录契约、用户授权和凭据托管边界。
 
 - 前提为 [Auth v3 的 PG 环境](https://docs.cloudbase.net/authentication-versions/v3)。核对实际认证版本、邮箱身份源、[验证码注册](https://docs.cloudbase.net/authentication-v3/method/signup)、[邮箱密码登录](https://docs.cloudbase.net/authentication-v3/method/username-login)、找回和修改密码。优先用输入验证码路径，不依赖 Magic Link、重定向或常驻 DOM。触发 [captcha_required](https://docs.cloudbase.net/http-api/auth/auth-send-verification) 时用官方允许的挑战流程，无法合规完成则阻断该路线。
 - 扩展只带公开环境参数及必要的 Publishable Key。用户手势下按用途申请目标环境的最小 HTTPS 主机权限，若认证与 RPC 同域仍分业务授权。后台固定目标和方法，限制重定向。核验[浏览器跨域规则](https://developer.chrome.com/docs/extensions/develop/concepts/network-requests)、[CloudBase 安全域名](https://docs.cloudbase.net/service/safety-domain)、预检、Origin、商店与解包 ID、[扩展 CSP](https://developer.chrome.com/docs/extensions/reference/manifest/content-security-policy)。禁止宽泛放行、关闭 CSP 或执行远程脚本。网页能登录不足以证明扩展可用。

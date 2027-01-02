@@ -1,0 +1,90 @@
+import { randomBytes } from 'node:crypto';
+import { createServer, type ServerOptions } from 'node:https';
+import { readFileSync } from 'node:fs';
+import { createExchange } from './exchange.mts';
+import { createSessions, type SessionApi } from './sessions.mts';
+
+const home = 'https://localhost:8080';
+const actions = ['read', 'write', 'refresh', 'confirm', 'revoke'] as const;
+type Binding = ReturnType<ReturnType<typeof createSessions>['activate']>;
+
+// 仅运行在本机回环接口。服务端没有数据库管理权限。
+export function trialServer(tls: ServerOptions, origin: string, gateway: string, script: string,
+  api: SessionApi, onBinding: (b: Binding) => void) {
+  const redirect = 'https://' + origin.slice('chrome-extension://'.length) + '.chromiumapp.org/octane';
+  const exchange = createExchange(origin, redirect);
+  const sessions = createSessions(api);
+  const page = readFileSync(new URL('./login.html', import.meta.url));
+  const pending = new Map<string, { device: string; cookie?: string }>();
+
+  return createServer(tls, async (req, res) => {
+    res.setHeader('cache-control', 'no-store');
+    res.setHeader('referrer-policy', 'no-referrer');
+    res.setHeader('x-content-type-options', 'nosniff');
+    res.setHeader('content-security-policy',
+      `default-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'; script-src 'self'; connect-src 'self' ${gateway}`);
+    try {
+      if (req.headers.host !== 'localhost:8080') throw new Error();
+      if (req.method === 'GET' && req.url === '/login') {
+        res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }).end(page);
+        return;
+      }
+      if (req.method === 'GET' && req.url === '/login.js') {
+        res.writeHead(200, { 'content-type': 'text/javascript; charset=utf-8' }).end(script);
+        return;
+      }
+      const caller = req.headers.origin;
+      const login = req.url === '/prepare' || req.url === '/bind';
+      if (req.method !== 'POST' || caller !== (login ? home : origin)
+        || req.headers['content-type'] !== 'application/json') throw new Error();
+      const size = Number(req.headers['content-length']);
+      if (!Number.isInteger(size) || size < 2 || size > (login ? 16384 : 1024)) throw new Error();
+      let body = '';
+      for await (const chunk of req.setEncoding('utf8')) body += chunk;
+      const data = JSON.parse(body);
+      const fields = (...keys: string[]) => {
+        if (!data || Object.keys(data).length !== keys.length ||
+          keys.some(k => typeof data[k] !== 'string' || !data[k])) throw new Error();
+      };
+      const reply = (value: unknown) => res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(value));
+      if (req.url === '/start') {
+        fields('state', 'challenge', 'deviceId', 'redirectUri');
+        const tx = exchange.start(caller, data);
+        pending.set(tx, { device: data.deviceId });
+        setTimeout(() => pending.delete(tx), 120_000).unref();
+        reply({ tx });
+      } else if (req.url === '/prepare') {
+        fields('tx');
+        const tx = pending.get(data.tx);
+        if (!tx || tx.cookie) throw new Error();
+        tx.cookie = '__Host-octane=' + randomBytes(32).toString('base64url');
+        res.setHeader('set-cookie', tx.cookie + '; Secure; HttpOnly; SameSite=Strict; Path=/; Max-Age=120');
+        reply({ ok: true });
+      } else if (req.url === '/bind') {
+        fields('tx', 'access', 'refresh', 'sdkDevice');
+        const tx = pending.get(data.tx);
+        if (!tx?.cookie || req.headers.cookie !== tx.cookie) throw new Error();
+        pending.delete(data.tx);
+        res.setHeader('set-cookie', '__Host-octane=; Secure; HttpOnly; SameSite=Strict; Path=/; Max-Age=0');
+        const id = await sessions.reserve(tx.device, { access: data.access, refresh: data.refresh, sdkDevice: data.sdkDevice });
+        reply(exchange.bind(data.tx, id));
+      } else if (req.url === '/exchange') {
+        fields('code', 'state', 'verifier', 'deviceId', 'redirectUri');
+        const session = exchange.consume(caller, data);
+        onBinding(sessions.activate(session));
+        reply({ session });
+      } else {
+        const action = actions.find(a => '/' + a === req.url);
+        const id = /^Bearer ([\w-]{43})$/.exec(req.headers.authorization ?? '')?.[1];
+        if (!action || !id) throw new Error();
+        if (action === 'write') {
+          fields('deviceId', 'value');
+          if (data.value !== 'https://example.invalid/octane-p0') throw new Error();
+        } else fields('deviceId');
+        reply(await sessions.run(id, data.deviceId, action));
+      }
+    } catch {
+      res.writeHead(403).end();
+    }
+  });
+}
