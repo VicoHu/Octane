@@ -3,6 +3,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import type { CloudCommand } from '@/entrypoints/background/cloudBase';
+import { restrictCredentialStorage } from '@/services/sync/credentialStorage';
 import { VaultLab } from './VaultLab';
 
 export function CloudBaseSection() {
@@ -31,6 +32,8 @@ export function CloudBaseSection() {
 function AuthPanel({ invalidateOthers }: { invalidateOthers: () => void }) {
   const origins = chrome.runtime.getManifest().optional_host_permissions;
   const offline = origins?.[0] === 'https://octane-p0.invalid/*';
+  const [storageReady, setStorageReady] = useState<boolean>();
+  useEffect(() => { void restrictCredentialStorage().then(setStorageReady); }, []);
   const [message, setMessage] = useState(offline ? '仅在本机使用' : '尚未检查本机登录状态');
   const [state, setState] = useState<{ sessionId: string; signedIn: boolean; needsRefresh?: boolean }>();
   const [email, setEmail] = useState('');
@@ -84,8 +87,8 @@ function AuthPanel({ invalidateOthers }: { invalidateOthers: () => void }) {
       <p>本页仅供合成账号验证。腾讯云 CloudBase 使用邮箱鉴权，登录后默认不启用同步。</p>
       <p className="text-sm text-muted-foreground">{offline ? '离线权限演练' : '测试环境'} · {origins?.[0]}</p>
       {!state && <div className="flex flex-wrap gap-2">
-        <Button disabled={busy} onClick={requestAccess}>允许访问测试环境</Button>
-        {!offline && <Button disabled={busy} variant="ghost" onClick={() => send({ action: 'status' }, true)}>查看本机登录状态</Button>}
+        <Button disabled={busy || !storageReady} onClick={requestAccess}>允许访问测试环境</Button>
+        {!offline && <Button disabled={busy || !storageReady} variant="ghost" onClick={() => send({ action: 'status' }, true)}>查看本机登录状态</Button>}
       </div>}
       {state && hasSession && <div className="flex gap-2">
         <Button disabled={busy} onClick={() => send({ action: 'refresh', sessionId: state.sessionId })}>刷新会话</Button>
@@ -121,7 +124,11 @@ function AuthPanel({ invalidateOthers }: { invalidateOthers: () => void }) {
           {{ signIn: '登录', signUp: '注册并登录' }[flow]}
         </Button>
       </>}
-      <p role="status">{message}</p>
+      <p role="status">
+        {storageReady === undefined ? '正在检查浏览器的凭据保护能力' : storageReady
+          ? message
+          : '当前浏览器无法保护登录凭据。请升级浏览器后再使用云登录与同步，仍可使用本机功能。'}
+      </p>
       {offline && <VaultLab />}
     </div>
   );

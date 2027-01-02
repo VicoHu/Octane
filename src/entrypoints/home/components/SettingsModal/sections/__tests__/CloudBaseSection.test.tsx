@@ -5,11 +5,19 @@ import { CloudBaseSection } from '../CloudBaseSection';
 
 afterEach(() => vi.unstubAllGlobals());
 
+function trustedStorage() {
+  return {
+    local: { setAccessLevel: vi.fn().mockResolvedValue(undefined) },
+    session: { setAccessLevel: vi.fn().mockResolvedValue(undefined) },
+  };
+}
+
 function installTestEnvironment() {
   const sendMessage = vi.fn(async ({ action }: { action: string }): Promise<Record<string, unknown>> => ({
     signedIn: action === 'signIn', sessionId: 'current',
   }));
   vi.stubGlobal('chrome', {
+    storage: trustedStorage(),
     permissions: { request: async () => true },
     runtime: {
       getManifest: () => ({ optional_host_permissions: ['https://octane-test.api.tcloudbasegateway.com/*'] }),
@@ -20,11 +28,45 @@ function installTestEnvironment() {
 }
 
 describe('CloudBase 实验设置', () => {
+  it('浏览器缺少本地存储访问限制 → 提示升级并在申请权限前阻止云登录', async () => {
+    const user = userEvent.setup();
+    const send = installTestEnvironment();
+    Reflect.deleteProperty(chrome.storage.local, 'setAccessLevel');
+    const request = vi.spyOn(chrome.permissions, 'request');
+
+    render(<CloudBaseSection />);
+
+    expect(await screen.findByText(/请升级浏览器后再使用云登录与同步/)).toHaveTextContent('仍可使用本机功能');
+    const access = screen.getByRole('button', { name: '允许访问测试环境' });
+    expect(access).toBeDisabled();
+    await user.click(access);
+    expect(screen.getByRole('button', { name: '查看本机登录状态' })).toBeDisabled();
+    expect(screen.queryByLabelText('账号密码')).not.toBeInTheDocument();
+    expect(request).not.toHaveBeenCalled();
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it('浏览器没有返回受限存储的确认 → 拒绝云权限，保留离线演练', async () => {
+    const send = installTestEnvironment();
+    const request = vi.spyOn(chrome.permissions, 'request');
+    Object.assign(chrome.runtime, { getManifest: () => ({ optional_host_permissions: ['https://octane-p0.invalid/*'] }) });
+    Object.assign(chrome.storage.session, { setAccessLevel: () => undefined });
+
+    render(<CloudBaseSection />);
+
+    expect(await screen.findByText(/请升级浏览器/)).toBeVisible();
+    expect(screen.getByRole('button', { name: '允许访问测试环境' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: '模拟登录 X' })).toBeEnabled();
+    expect(request).not.toHaveBeenCalled();
+    expect(send).not.toHaveBeenCalled();
+  });
+
   it('拒绝权限 → 仍可仅在本机使用，不发送认证请求', async () => {
     const user = userEvent.setup();
     const request = vi.fn(async () => false);
     const sendMessage = vi.fn();
     vi.stubGlobal('chrome', {
+      storage: trustedStorage(),
       permissions: { request },
       runtime: {
         getManifest: () => ({ optional_host_permissions: ['https://octane-p0.invalid/*'] }),
@@ -45,6 +87,7 @@ describe('CloudBase 实验设置', () => {
     const user = userEvent.setup();
     const sendMessage = vi.fn();
     vi.stubGlobal('chrome', {
+      storage: trustedStorage(),
       permissions: { request: async () => true },
       runtime: {
         getManifest: () => ({ optional_host_permissions: ['https://octane-p0.invalid/*'] }),
@@ -138,15 +181,17 @@ describe('CloudBase 实验设置', () => {
     expect(send).toHaveBeenCalledTimes(1);
   });
 
-  it('本机演练不要求云权限，测试环境域名由打包配置限定', () => {
+  it('本机演练不要求云权限，测试环境域名由打包配置限定', async () => {
     const request = vi.fn();
     vi.stubGlobal('chrome', {
+      storage: trustedStorage(),
       permissions: { request },
       runtime: { getManifest: () => ({ optional_host_permissions: ['https://octane-p0.invalid/*'] }) },
     });
 
     render(<CloudBaseSection />);
 
+    expect(await screen.findByText('仅在本机使用')).toBeVisible();
     expect(screen.getByRole('button', { name: '模拟登录 X' })).toBeEnabled();
     expect(screen.getByText(/octane-p0.invalid/)).toBeVisible();
     expect(request).not.toHaveBeenCalled();
@@ -243,6 +288,7 @@ describe('CloudBase 实验设置', () => {
 
     act(() => { document.dispatchEvent(new Event('visibilitychange')); });
 
+    expect(await screen.findByText('尚未检查本机登录状态')).toBeVisible();
     expect(screen.queryByLabelText('测试邮箱')).not.toBeInTheDocument();
     expect(screen.queryByLabelText('账号密码')).not.toBeInTheDocument();
     expect(screen.queryByLabelText('邮箱验证码')).not.toBeInTheDocument();

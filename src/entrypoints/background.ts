@@ -16,8 +16,12 @@ declare const chrome: unknown;
 // onMessage listener 顶层注册：service worker 一加载即注册，
 // 避免 listener 在 main() 内因 SW 唤醒时序导致首次 sendMessage 收到 "Receiving end does not exist"。
 browser.runtime.onMessage.addListener((msg, sender, reply) => {
-  if (import.meta.env.OCTANE_P0 === '1' && msg?.type === 'octane:p0') {
-    return respondToCloudCommand(msg, sender, reply);
+  if (import.meta.env.OCTANE_P0 === '1') {
+    if (msg?.type === 'octane:p0') return respondToCloudCommand(msg, sender, reply);
+    if (msg?.type !== 'octane:apply-import' && msg?.type !== 'octane:apply-share-import') return;
+    // Chrome 116 不能用 Promise 回复消息，必须同步保留应答通道。
+    void handleMessage(msg).then(reply);
+    return true;
   }
   return handleMessage(msg);
 });

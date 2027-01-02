@@ -1,4 +1,5 @@
 import { AuthError, authOrigin, createAuth } from '@/services/sync/auth';
+import { restrictCredentialStorage } from '@/services/sync/credentialStorage';
 
 type Sender = Pick<chrome.runtime.MessageSender, 'id' | 'url' | 'frameId'>;
 const fields = {
@@ -35,11 +36,10 @@ interface Session {
 async function execute(command: CloudCommand) {
   const origin = chrome.runtime.getManifest().optional_host_permissions?.[0];
   const key = 'octane-p0-session:' + origin;
-  const { local, session } = chrome.storage;
-  if (!local.setAccessLevel || !session.setAccessLevel) {
+  if (!await restrictCredentialStorage()) {
     return { error: '当前浏览器不能限制凭据访问，请升级后再登录' };
   }
-  await Promise.all([local, session].map(area => area.setAccessLevel({ accessLevel: 'TRUSTED_CONTEXTS' })));
+  const { local, session } = chrome.storage;
   let state = (await local.get(key))[key] as Session | undefined;
   if (!state) {
     state = { deviceId: crypto.randomUUID(), sessionId: crypto.randomUUID() };

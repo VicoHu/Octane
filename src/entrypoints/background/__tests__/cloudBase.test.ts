@@ -250,6 +250,22 @@ describe('CloudBase 后台命令', () => {
     expect(reply).toHaveBeenCalledWith({ sessionId: expect.any(String), signedIn: false });
   });
 
+  it('会话存储拒绝限制读取 → 明确提示升级，不读取凭据或访问云端', async () => {
+    vi.spyOn(chrome.storage.session, 'setAccessLevel').mockRejectedValueOnce(new Error('不可用'));
+    const read = vi.spyOn(chrome.storage.local, 'get');
+    const contains = vi.spyOn(chrome.permissions, 'contains');
+
+    const reply = await handleCloudCommand({
+      type: 'octane:p0', action: 'signIn', sessionId: 'current',
+      email: 'x@example.invalid', password: 'synthetic-password',
+    }, home);
+
+    expect(reply?.error).toContain('请升级');
+    expect(read).not.toHaveBeenCalled();
+    expect(contains).not.toHaveBeenCalled();
+    expect(request).not.toHaveBeenCalled();
+  });
+
   it('Chrome 116 无法限制本地读取 → 登录前明确阻止，不保存凭据或发送请求', async () => {
     Reflect.deleteProperty(chrome.storage.local, 'setAccessLevel');
     const read = vi.spyOn(chrome.storage.local, 'get');
