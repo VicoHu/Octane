@@ -2,7 +2,9 @@
 
 关联 [#111](https://github.com/VicoHu/Octane/issues/111) · [规格](../specs/2026-12-31-cloudbase-sync-spec.md) · [验证计划](2026-12-31-cloudbase-sync-poc.md) · [任务](2026-12-31-cloudbase-sync-tasks.md)
 
-**最新进展 · 2027-01-02**　[Chrome 兼容性和中断复验](../../research/issue-111-cloudbase-recovery.md)保留整包最低 116，云能力单独检查。另以[一次注册邮件](../../research/issue-111-cloudbase-recovery.md#7-单邮箱注册验证)完成网页注册、退出和同主体密码重登。普通用户探针未确认验证资格，PG 标记为空，正式托管未签收。D13 仍为 No-Go。后文保留各轮当时的结果。
+**前轮进展 · 2027-01-02**　[Chrome 兼容性和中断复验](../../research/issue-111-cloudbase-recovery.md)保留整包最低 116，云能力单独检查。另以[一次注册邮件](../../research/issue-111-cloudbase-recovery.md#7-单邮箱注册验证)完成网页注册、退出和同主体密码重登。普通用户探针未确认验证资格，PG 标记为空，正式托管未签收。D13 仍为 No-Go。后文保留各轮当时的结果。
+
+**本机实施 · 2027-01-03**　[受控入口 v3](../../research/issue-111-cloudbase-bff-v3.md)记录真实 Chrome 159 双配置和 Chrome 116 降级、模拟 Auth 与真实离线 PG 的分层结果、账期用量及两项在线查询的成本模型。未通过正式托管或真实验码门槛，仍为 No-Go。
 
 ## D01 · 冻结输入
 

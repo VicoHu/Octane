@@ -94,24 +94,50 @@ async function setup(persistent = false) {
 }
 
 describe('首方登录 — 请求边界', () => {
-  it('受控入口验码与授权分开 → HTTP 仅接受设备会话和验证码，禁止传入身份与上游交易号', async () => {
+  async function deviceSession() {
     const { post, activate, upstream } = await setup(true);
     const session = await activate();
     const request = (path: string, data = {}) => post(path, extension, { deviceId: start.deviceId, ...data }, '', session);
-    expect((await request('/challenge', { email: 'b@example.invalid' })).status).toBe(403);
-    expect((await request('/confirm')).status).toBe(403);
+    const verify = async () => {
+      expect((await request('/challenge')).status).toBe(200);
+      expect((await request('/verify', { code: '1'.repeat(6) })).status).toBe(200);
+    };
+    return { request, verify, upstream };
+  }
 
-    const challenge = await request('/challenge');
-    expect(JSON.parse(challenge.body)).toEqual({ seconds: 600 });
-    const code = '1'.repeat(6);
-    expect((await request('/verify', { code, verification_id: '其他交易' })).status).toBe(403);
-    expect((await request('/verify', { code })).status).toBe(200);
+  it('申请挑战 → 只能使用服务端地址，不能选邮箱或取得上游交易号', async () => {
+    const { request } = await deviceSession();
+
+    expect((await request('/challenge', { email: 'b@example.invalid' })).status).toBe(403);
+    expect(JSON.parse((await request('/challenge')).body)).toEqual({ seconds: 600 });
+  });
+
+  it('客户端自行指定上游交易号 → 拒绝验码', async () => {
+    const { request } = await deviceSession();
+    await request('/challenge');
+
+    expect((await request('/verify', { code: '1'.repeat(6), verification_id: '其他交易' })).status).toBe(403);
+  });
+
+  it('验码与授权分开 → 未验码不能确认，验码后须另行确认才能写入', async () => {
+    const { request, verify, upstream } = await deviceSession();
+
+    expect((await request('/confirm')).status).toBe(403);
+    await verify();
     expect((await request('/write', { value: 'https://example.invalid/octane-p0' })).status).toBe(403);
     expect(upstream.rpc).not.toHaveBeenCalled();
 
     upstream.rpc.mockResolvedValue({ ok: true });
     expect((await request('/confirm')).status).toBe(200);
     expect((await request('/write', { value: 'https://example.invalid/octane-p0' })).status).toBe(200);
+  });
+
+  it('已确认的设备退出 → 后续读返回 401', async () => {
+    const { request, verify, upstream } = await deviceSession();
+    await verify();
+    upstream.rpc.mockResolvedValue({ ok: true });
+    expect((await request('/confirm')).status).toBe(200);
+
     expect((await request('/revoke')).status).toBe(200);
     expect((await request('/read')).status).toBe(401);
   });

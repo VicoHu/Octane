@@ -92,8 +92,14 @@ export function devices(store: StateStore, api: Gateway) {
       if (previous && previous.value.account.sub !== account.sub) throw new Error('请先退出原账号');
       const row = { kind: 'device' as const, id: nonce(), device, account, tokens: await api.rotate(tokens), previous: previous?.version };
       await online(row);
-      if (!store.create('pending:' + row.id, row, Date.now() + 30_000)) throw new Error('预留失败');
-      return row.id;
+      try {
+        if (!store.create('pending:' + row.id, row, Date.now() + 30_000)) throw new Error('预留失败');
+        return row.id;
+      } catch (error) {
+        // 无持久记录，定时回收无法接管。
+        await api.logout(row.tokens).catch(() => {});
+        throw error;
+      }
     },
     async activate(id: string, device: string) {
       const key = 'active:' + device;

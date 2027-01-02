@@ -2,6 +2,7 @@
 import { randomBytes } from 'node:crypto';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
+import { DatabaseSync } from 'node:sqlite';
 import { join } from 'node:path';
 import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import { devices, SessionBusy } from '../devices.mts';
@@ -39,7 +40,7 @@ function setup() {
     await service.activate(id, device);
     return id;
   }
-  return { service, upstream, device, tokens, login, open };
+  return { service, upstream, device, tokens, login, open, path: join(dir, 'db') };
 }
 
 describe('登录与邮箱证明 — 云业务默认关闭', () => {
@@ -170,16 +171,21 @@ it('预留落盘后退出 → 即使迟到的激活随后到达也不能恢复�
   expect(upstream.rpc).not.toHaveBeenCalled();
 });
 
-it('旧在线请求迟到失败 → 不能清掉在此期间完成轮换的新版本', async () => {
+it.each(['成功', '失败'])('旧请求核验迟到%s → 不能清掉在此期间完成轮换的新版本', async outcome => {
   const { service, login, device, upstream, open } = setup();
   const id = await login();
-  const delayed = Promise.withResolvers<never>();
+  const delayed = Promise.withResolvers<object>();
   upstream.identity.mockReturnValueOnce(delayed.promise);
   const old = service.run(id, device, 'challenge');
   await open().run(id, device, 'refresh', crypto.randomUUID());
 
-  delayed.reject(new Error('旧请求超时'));
-  await expect(old).rejects.toThrow();
+  if (outcome === '成功') {
+    delayed.resolve({ sub: '甲', email: 'a@example.invalid' });
+    await expect(old).rejects.toBeInstanceOf(SessionBusy);
+  } else {
+    delayed.reject(new Error('旧请求超时'));
+    await expect(old).rejects.toThrow('请求已失效');
+  }
 
   await expect(open().run(id, device, 'challenge')).resolves.toEqual({ seconds: 600 });
 });
@@ -246,19 +252,6 @@ it('刷新期间宿主进程休眠至占用到期 → 迟到的轮换不能恢�
   await expect(open().run(id, device, 'challenge')).rejects.toThrow();
 });
 
-it('旧请求核验成功时已有同会话新版本 → 仅该请求冲突，当前登录继续有效', async () => {
-  const { service, login, device, upstream, open } = setup();
-  const id = await login();
-  const delayed = Promise.withResolvers<object>();
-  upstream.identity.mockReturnValueOnce(delayed.promise);
-  const old = service.run(id, device, 'challenge');
-  await open().run(id, device, 'refresh', crypto.randomUUID());
-
-  delayed.resolve({ sub: '甲', email: 'a@example.invalid' });
-  await expect(old).rejects.toBeInstanceOf(SessionBusy);
-  await expect(open().run(id, device, 'challenge')).resolves.toEqual({ seconds: 600 });
-});
-
 it('未兑换的预留到期后重启 → 清理器只退出一次上游，不能再次激活', async () => {
   const { service, device, tokens, open, upstream } = setup();
   vi.useFakeTimers();
@@ -269,4 +262,19 @@ it('未兑换的预留到期后重启 → 清理器只退出一次上游，不�
 
   expect(upstream.logout).toHaveBeenCalledOnce();
   await expect(service.activate(id, device)).rejects.toThrow();
+});
+
+it('已核对身份但预留写入失败 → 退出新上游会话，避免留下无法回收的凭据', async () => {
+  const { service, upstream, device, tokens, path } = setup();
+  const db = new DatabaseSync(path);
+  try {
+    db.exec('CREATE TRIGGER hold BEFORE INSERT ON states BEGIN SELECT RAISE(IGNORE); END');
+  } finally {
+    db.close();
+  }
+
+  await expect(service.reserve(device, tokens)).rejects.toThrow();
+
+  expect(upstream.logout).toHaveBeenCalledWith(await upstream.rotate.mock.results[0]?.value);
+  expect(upstream.rpc).not.toHaveBeenCalled();
 });

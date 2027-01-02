@@ -98,15 +98,20 @@ it('登记与读写走固定普通用户 RPC → 只有登记携带额外登记�
   const proof = 'I'.repeat(43);
   net.mockResolvedValueOnce(Response.json({ ok: true }))
     .mockResolvedValueOnce(Response.json({ ok: true }))
-    .mockResolvedValueOnce(Response.json({ value: null, other: '不可外传' }));
+    .mockResolvedValueOnce(Response.json({ value: null, other: '不可外传' }))
+    .mockResolvedValueOnce(Response.json({ ok: true }));
 
   await expect(gateway.rpc(tokens, device, proof, 'enroll')).resolves.toEqual({ ok: true });
   await expect(gateway.rpc(tokens, device, proof, 'confirm')).resolves.toEqual({ ok: true });
   await expect(gateway.rpc(tokens, device, proof, 'read')).resolves.toEqual({ value: null });
-  for (const [index, [url, options]] of net.mock.calls.slice(-3).entries()) {
+  await expect(gateway.rpc(tokens, device, proof, 'write')).resolves.toEqual({ ok: true });
+  for (const [index, [url, options]] of net.mock.calls.slice(-4).entries()) {
     const body = JSON.parse(String(options?.body));
     expect(url).toBe(issuer + '/v1/rdb/rest/rpc/octane_p0_sync_v3');
-    expect(body).toEqual({ p_device: device, p_action: ['enroll', 'confirm', 'read'][index], p_value: null });
+    expect(body).toEqual({
+      p_device: device, p_action: ['enroll', 'confirm', 'read', 'write'][index],
+      p_value: index === 3 ? 'https://example.invalid/octane-p0' : null,
+    });
     const headers = new Headers(options?.headers);
     expect(headers.get('authorization')).toBe('Bearer ' + tokens.access);
     expect(headers.get('x-octane-proof')).toBe(proof);
@@ -114,7 +119,7 @@ it('登记与读写走固定普通用户 RPC → 只有登记携带额外登记�
   }
 });
 
-it('官方账号状态为 DEFAULT → 仍可申请核验，不能视为已验码', async () => {
+it('官方账号状态为 DEFAULT → 返回账号和地址，不返回验码结果', async () => {
   const { tokens } = account({ status: 'DEFAULT' });
   const gateway = await syncGateway(env, registration);
   await expect(gateway.identity(tokens)).resolves.toEqual({ sub, email });
