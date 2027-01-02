@@ -1,19 +1,28 @@
+// @vitest-environment node
 import { once } from 'node:events';
+import { request, type IncomingMessage } from 'node:http';
+import { text } from 'node:stream/consumers';
 import { describe, expect, it } from 'vitest';
 import { createProbe } from '../index.mts';
 
 const origin = 'chrome-extension://abcdefghijklmnopabcdefghijklmnop';
 const path = '/octane-p0-test';
 
-async function probe(request: RequestInit, route = path) {
+type ProbeRequest = { method: string; headers?: Record<string, string>; body?: string };
+
+async function probe({ method, headers, body }: ProbeRequest, route = path) {
   const server = createProbe(origin, path).listen(0, '127.0.0.1');
   try {
     await once(server, 'listening');
     const address = server.address();
     if (!address || typeof address === 'string') throw new Error('本机端口未就绪');
-    return await fetch(`http://127.0.0.1:${address.port}${route}`, request);
+    // 系统分配的回环端口可能落在 fetch 限制的范围内。
+    const req = request({ host: '127.0.0.1', port: address.port, path: route, method, headers, agent: false });
+    req.end(body);
+    const [res] = await once(req, 'response') as [IncomingMessage];
+    return { status: res.statusCode, headers: res.headers, body: await text(res) };
   } finally {
-    server.close();
+    await server[Symbol.asyncDispose]();
   }
 }
 
@@ -22,9 +31,9 @@ describe('云函数入口探针 — 扩展来源隔离', () => {
     const response = await probe({ method: 'POST', headers: { origin } });
 
     expect(response.status).toBe(204);
-    expect(response.headers.get('x-octane-probe')).toBe('v1');
-    expect(response.headers.get('cache-control')).toBe('no-store');
-    expect(await response.text()).toBe('');
+    expect(response.headers['x-octane-probe']).toBe('v1');
+    expect(response.headers['cache-control']).toBe('no-store');
+    expect(response.body).toBe('');
   });
 
   it('其他扩展或未声明来源 → 拒绝且不给予跨域许可', async () => {
@@ -32,8 +41,8 @@ describe('云函数入口探针 — 扩展来源隔离', () => {
       const response = await probe({ method: 'POST', headers });
 
       expect(response.status).toBe(403);
-      expect(response.headers.get('x-octane-probe')).toBe('v1');
-      expect(response.headers.has('access-control-allow-origin')).toBe(false);
+      expect(response.headers['x-octane-probe']).toBe('v1');
+      expect(response.headers['access-control-allow-origin']).toBeUndefined();
     }
   });
 
@@ -46,7 +55,7 @@ describe('云函数入口探针 — 扩展来源隔离', () => {
   });
 
   it('探针收到正文或凭据 → 拒绝处理', async () => {
-    const requests: RequestInit[] = [
+    const requests: Omit<ProbeRequest, 'method'>[] = [
       { headers: { origin }, body: '合成数据' },
       { headers: { origin, authorization: 'Bearer test' } },
       { headers: { origin, cookie: 'test=1' } },
@@ -55,22 +64,19 @@ describe('云函数入口探针 — 扩展来源隔离', () => {
       const response = await probe({ method: 'POST', ...request });
 
       expect(response.status).toBe(400);
-      expect(await response.text()).toBe('');
+      expect(response.body).toBe('');
     }
   });
 
   it('以分块传输发送未知长度的正文 → 拒绝处理', async () => {
-    const request = {
+    const response = await probe({
       method: 'POST',
-      headers: { origin },
-      body: new Response('分块合成数据').body,
-      duplex: 'half',
-    };
-
-    const response = await probe(request);
+      headers: { origin, 'transfer-encoding': 'chunked' },
+      body: '分块合成数据',
+    });
 
     expect(response.status).toBe(400);
-    expect(await response.text()).toBe('');
+    expect(response.body).toBe('');
   });
 
   it('缺少固定扩展来源或专用路径 → 拒绝启动', () => {
